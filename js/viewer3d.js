@@ -8,7 +8,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { BOARD_FALLBACK } from './board-fallback.js';
 
 const TOP = 0.08;                      // верхняя плоскость текстолита (толщина платы 0.16)
-const BG = 0x0f1115;                   // фон вьюера по ТЗ
+const BG = 0x121513;                   // фон вьюера по ТЗ
 const PCB_COLORS = { 1: 0x0e6f8f, 2: 0x20242b, 3: 0x1d7a3e, 4: 0x1f3fa8 };   // по category_id
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, ch =>
@@ -266,7 +266,7 @@ function createViewer(product, trigger, onClosed) {
           originals.add(orig);
           if (Array.isArray(o.material)) o.material[k] = m; else o.material = m;
         }
-        if (on) { m.emissive.set(0x3b82f6); m.emissiveIntensity = 0.9; }
+        if (on) { m.emissive.set(0xe8703a); m.emissiveIntensity = 0.9; }
         else { m.emissive.copy(m.userData.e0); m.emissiveIntensity = m.userData.i0; }
       });
     });
@@ -344,11 +344,11 @@ function createViewer(product, trigger, onClosed) {
     envTex = pmrem.fromScene(room, 0.04).texture;
     scene.environment = envTex;
     room.dispose?.();
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2f3a, 0.5));
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x2e332f, 0.5));
     const sun = new THREE.DirectionalLight(0xffffff, 1.1);
     sun.position.set(4, 8, 5);
     scene.add(sun);
-    const grid = new THREE.GridHelper(24, 24, 0x2a2f3a, 0x1b1f27);
+    const grid = new THREE.GridHelper(24, 24, 0x2e332f, 0x1c201d);
     grid.position.y = -0.5;
     scene.add(grid);
 
@@ -397,7 +397,7 @@ function createViewer(product, trigger, onClosed) {
       hotspots.push({ el, pos, part: built.byIndex ? mk(built.byIndex[i]) : nearest(pos) });
     });
 
-    outline = new THREE.Box3Helper(new THREE.Box3(), 0x93c5fd);
+    outline = new THREE.Box3Helper(new THREE.Box3(), 0xe8703a);
     outline.visible = false;
     scene.add(outline);
 

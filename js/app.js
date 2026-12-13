@@ -66,15 +66,40 @@
     toastTimer = setTimeout(() => $toast.classList.remove('show'), 3200);
   }
 
-  // Иконка-заглушка вместо фото (ресурсов не нужно)
-  const chip = () => `<svg viewBox="0 0 28 28" aria-hidden="true" focusable="false">
-    <rect x="6" y="6" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/>
-    <path d="M10 2v4M14 2v4M18 2v4M10 22v4M14 22v4M18 22v4M2 10h4M2 14h4M2 18h4M22 10h4M22 14h4M22 18h4"
-          stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+  // Артикул в стиле даташита: префикс категории + номер товара
+  const PREFIX = { arduino: 'AR', esp: 'ES', pico: 'RP', stm32: 'ST', ics: 'IC', sensors: 'SN', modules: 'MD' };
+  const partNo = p => {
+    const slug = (state.categories.find(c => c.id === p.category_id) || {}).slug;
+    return `${PREFIX[slug] || 'XX'}-${String(p.id).padStart(3, '0')}`;
+  };
 
-  const stockHtml = p => p.stock > 0
-    ? `<span class="stock">В наличии: ${p.stock} шт.</span>`
-    : `<span class="stock out">Нет в наличии</span>`;
+  // Рисованная микросхема вместо фото: число выводов зависит от GPIO (ресурсов не нужно)
+  const chip = p => {
+    const gpio = +(p.specs && p.specs.gpio) || 12;
+    const side = Math.max(3, Math.min(9, Math.round(gpio / 4)));
+    let pins = '';
+    for (let i = 0; i < side; i++) {
+      const x = 22 + i * (156 / Math.max(side - 1, 1));
+      pins += `<path d="M${x} 14v14M${x} 92v14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`;
+    }
+    return `<svg viewBox="0 0 200 120" aria-hidden="true" focusable="false">
+      <rect x="10" y="28" width="180" height="64" rx="4" fill="var(--card)" stroke="currentColor" stroke-width="2.5"/>${pins}
+      <circle cx="26" cy="44" r="4" fill="currentColor"/>
+      <text x="100" y="66" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="12" fill="currentColor">${esc(partNo(p))}</text></svg>`;
+  };
+
+  // До трёх ключевых строк характеристик для карточки каталога
+  const SPEC_ROWS = [['Ядро', 'mcu'], ['Частота', 'freq_mhz'], ['Питание', 'voltage'], ['Тип', 'type'], ['Корпус', 'package']];
+  const cardSpecs = p => SPEC_ROWS
+    .filter(([, k]) => p.specs && p.specs[k] != null && p.specs[k] !== '')
+    .slice(0, 3)
+    .map(([l, k]) => `<dt>${l}</dt><dd>${esc(k === 'freq_mhz' ? p.specs[k] + ' МГц' : p.specs[k])}</dd>`).join('');
+
+  const stockHtml = p => p.stock <= 0
+    ? `<span class="stock out">Нет в наличии</span>`
+    : p.stock < 10
+      ? `<span class="stock low">Осталось ${p.stock} шт.</span>`
+      : `<span class="stock">В наличии: ${p.stock} шт.</span>`;
 
   const cartLines = () => Cart.items
     .map(i => ({ p: state.byId.get(i.id), qty: i.qty }))
@@ -115,23 +140,28 @@
   function viewCatalog() {
     const f = state.filters;
     $app.innerHTML = `
-      <h1>Каталог электронных компонентов</h1>
+      <section class="intro">
+        <h1>Платы, датчики,<br>модули — <em>в наличии</em></h1>
+        <p>Arduino, ESP32, Pico и STM32. Цена, напряжение и память видны сразу, без открытия карточки.</p>
+      </section>
       <div id="offline-note"></div>
-      <form id="filters" class="filters" role="search" aria-label="Фильтры каталога">
-        <label class="field grow">Поиск
-          <input type="search" name="search" value="${esc(f.search)}" placeholder="Например, ESP32"></label>
-        <label class="field">Категория
-          <select name="category"><option value="">Все</option>
-            ${state.categories.map(c => `<option value="${c.id}"${String(c.id) === String(f.category) ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}
-          </select></label>
-        <label class="field">Цена от, ₽
-          <input type="number" name="min_price" min="0" step="10" inputmode="numeric" value="${esc(f.min_price)}"></label>
-        <label class="field">Цена до, ₽
-          <input type="number" name="max_price" min="0" step="10" inputmode="numeric" value="${esc(f.max_price)}"></label>
-        <label class="check"><input type="checkbox" name="in_stock"${f.in_stock ? ' checked' : ''}> Только в наличии</label>
-        <button type="button" class="btn btn-ghost" data-action="reset-filters">Сбросить</button>
-      </form>
-      <p id="found" class="muted" aria-live="polite"></p>
+      <div class="filters">
+        <div class="chips" role="group" aria-label="Фильтр по категории">
+          ${[{ id: '', name: 'Все' }, ...state.categories].map(c =>
+            `<button type="button" class="chip" data-action="set-cat" data-cat="${c.id}" aria-pressed="${String(c.id) === String(f.category)}">${esc(c.name)}</button>`).join('')}
+          <span id="found" class="count" aria-live="polite"></span>
+        </div>
+        <form id="filters" class="refine" role="search" aria-label="Поиск и цена">
+          <label class="field grow">Поиск
+            <input type="search" name="search" value="${esc(f.search)}" placeholder="Например, ESP32"></label>
+          <label class="field">Цена от, ₽
+            <input type="number" name="min_price" min="0" step="10" inputmode="numeric" value="${esc(f.min_price)}"></label>
+          <label class="field">Цена до, ₽
+            <input type="number" name="max_price" min="0" step="10" inputmode="numeric" value="${esc(f.max_price)}"></label>
+          <label class="check"><input type="checkbox" name="in_stock"${f.in_stock ? ' checked' : ''}> Только в наличии</label>
+          <button type="button" class="btn btn-ghost" data-action="reset-filters">Сбросить</button>
+        </form>
+      </div>
       <div id="list" class="grid"></div>`;
     finishRender('Каталог');
     refreshList();
@@ -152,19 +182,21 @@
 
     document.getElementById('offline-note').innerHTML = Api.offline
       ? `<div class="note"><strong>Демо-режим без сервера</strong>Показан локальный каталог. Запустите PHP-сервер, чтобы работать с MySQL.</div>` : '';
-    document.getElementById('found').textContent = `Найдено товаров: ${res.items.length}`;
+    document.getElementById('found').textContent = `${res.items.length} поз.`;
 
     $list.innerHTML = res.items.length ? res.items.map(p => `
       <article class="card">
-        <div class="card-visual">${chip()}</div>
+        <span class="pn">${esc(partNo(p))}</span>
+        <div class="art">${chip(p)}</div>
         <div class="card-body">
-          <span class="card-cat">${esc(p.category_name)}</span>
           <h2 class="card-title"><a href="#/product/${p.id}">${esc(p.name)}</a></h2>
-          <p class="card-desc">${esc(p.short_desc)}</p>
-          <div class="price">${money(p.price, p.currency)}</div>
-          ${stockHtml(p)}
-          <button class="btn" data-action="add" data-id="${p.id}"${p.stock ? '' : ' disabled'}
-                  aria-label="В корзину: ${esc(p.name)}">В корзину</button>
+          <span class="card-cat">${esc(p.category_name)}</span>
+          <dl class="spec">${cardSpecs(p)}</dl>
+          <div class="card-foot">
+            <div><div class="price">${money(p.price, p.currency)}</div>${stockHtml(p)}</div>
+            <button class="btn" data-action="add" data-id="${p.id}"${p.stock ? '' : ' disabled'}
+                    aria-label="В корзину: ${esc(p.name)}">В корзину</button>
+          </div>
         </div>
       </article>`).join('') : `
       <div class="empty" style="grid-column:1/-1">
@@ -178,7 +210,7 @@
   function readFilters() {
     const fd = new FormData(document.getElementById('filters'));
     state.filters = {
-      search: String(fd.get('search') || ''), category: String(fd.get('category') || ''),
+      search: String(fd.get('search') || ''), category: state.filters.category,
       min_price: String(fd.get('min_price') || ''), max_price: String(fd.get('max_price') || ''),
       in_stock: fd.get('in_stock') === 'on'
     };
@@ -194,9 +226,9 @@
     const specs = Object.entries(p.specs || {}).map(([k, v]) =>
       `<tr><th scope="row">${esc(SPEC_LABELS[k] || k)}</th><td>${esc(v)}</td></tr>`).join('');
     $app.innerHTML = `
-      <p class="crumbs"><a href="#/">← Каталог</a> / ${esc(p.category_name)}</p>
+      <p class="crumbs"><a href="#/">← Каталог</a> / ${esc(p.category_name)} / ${esc(partNo(p))}</p>
       <div class="product">
-        <div class="product-visual">${chip()}</div>
+        <div class="product-visual art"><span class="pn">${esc(partNo(p))}</span>${chip(p)}</div>
         <section aria-labelledby="pt">
           <h1 id="pt">${esc(p.name)}</h1>
           <p>${esc(p.short_desc)}</p>
@@ -209,7 +241,7 @@
           </div>
           <button class="btn btn-outline btn-block" data-action="open3d" data-id="${p.id}">
             Посмотреть характеристики в 3D</button>
-          ${specs ? `<h2 style="margin-top:24px">Характеристики</h2><table class="specs"><tbody>${specs}</tbody></table>` : ''}
+          ${specs ? `<h2 style="margin-top:24px;font-size:1.25rem">Характеристики</h2><table class="specs"><tbody>${specs}</tbody></table>` : ''}
         </section>
       </div>`;
     finishRender(p.name);
@@ -230,13 +262,13 @@
   function viewCart() {
     const lines = cartLines();
     if (!lines.length) {
-      $app.innerHTML = `<h1>Корзина</h1>
+      $app.innerHTML = `<h1 class="page-title">Корзина</h1>
         <div class="empty"><h2>Корзина пуста</h2>
           <p class="muted">Добавьте плату или датчик из каталога.</p>
           <a class="btn" href="#/">Перейти в каталог</a></div>`;
       return finishRender('Корзина');
     }
-    $app.innerHTML = `<h1>Корзина</h1>
+    $app.innerHTML = `<h1 class="page-title">Корзина</h1>
       <div class="layout">
         <section class="panel" aria-label="Товары в корзине">
           ${lines.map(({ p, qty }) => `
@@ -300,7 +332,7 @@
                ${err ? `aria-invalid="true" aria-describedby="e-${name}"` : ''}>
         ${err ? `<p class="error" id="e-${name}">${esc(err)}</p>` : ''}</div>`;
     };
-    $app.innerHTML = `<h1>Оформление заказа</h1>${steps()}
+    $app.innerHTML = `<h1 class="page-title">Оформление заказа</h1>${steps()}
       <div class="layout">
         <form id="contacts" class="panel" novalidate>
           <div class="form-grid">${FIELDS.map(field).join('')}</div>
@@ -320,7 +352,7 @@
   }
 
   function stepPayment(lines) {
-    $app.innerHTML = `<h1>Оплата</h1>${steps()}
+    $app.innerHTML = `<h1 class="page-title">Оплата</h1>${steps()}
       <div class="layout">
         <form id="payment" class="panel" novalidate>
           <!-- Плашка обязательна по ТЗ: оплата только имитируется, полей карты нет -->
@@ -445,7 +477,7 @@
     if (!el) return;
     const id = +el.dataset.id;
     const p = state.byId.get(id);
-    if (!p && !['reset-filters', 'clear-cart', 'back-step'].includes(el.dataset.action)) {
+    if (!p && !['reset-filters', 'clear-cart', 'back-step', 'set-cat'].includes(el.dataset.action)) {
       toast('Товар больше недоступен');
       return;
     }
@@ -462,6 +494,7 @@
       case 'remove': Cart.remove(id); viewCart(); toast('Товар удалён'); break;
       case 'clear-cart': Cart.clear(); viewCart(); break;
       case 'open3d': open3d(p, el); break;
+      case 'set-cat': state.filters.category = el.dataset.cat; viewCatalog(); break;
       case 'back-step': state.step = 1; viewCheckout(); break;
       case 'reset-filters':
         state.filters = { search: '', category: '', min_price: '', max_price: '', in_stock: false };
