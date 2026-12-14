@@ -5,7 +5,7 @@ CREATE DATABASE IF NOT EXISTS ec_shop
 USE ec_shop;
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS board_components, order_items, orders, products, categories;
+DROP TABLE IF EXISTS board_components, order_items, orders, users, products, categories;
 SET FOREIGN_KEY_CHECKS = 1;
 
 CREATE TABLE categories (
@@ -174,3 +174,15 @@ INSERT INTO board_components
   'Удержание при подключении включает режим флешки.','Прошивка без отладчика.',-1.6,0.3,0.7),
  (7,'Светодиод LED (GP25)','Индикатор','≈ 5 мА','3.3 В',
   'Встроенный светодиод на GP25.','Тест «Hello, world».',-0.6,0.2,-0.8);
+
+CREATE TABLE users (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  login VARCHAR(40) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  is_admin BOOLEAN NOT NULL DEFAULT FALSE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE orders
+  ADD user_id INT UNSIGNED NULL,
+  ADD FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+  MODIFY status ENUM('new','paid_demo','processing','shipped','done','cancelled','assembled') NOT NULL DEFAULT 'new';

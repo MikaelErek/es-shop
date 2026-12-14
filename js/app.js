@@ -126,6 +126,7 @@
     const [, page, arg] = location.hash.split('/');
     if (page !== 'checkout') { state.step = 1; state.errors = {}; }
     switch (page) {
+      case 'account': return showAccount($app, arg, {esc, money, PAYMENT, DELIVERY, toast});
       case 'product':  return viewProduct(+arg);
       case 'cart':     return viewCart();
       case 'checkout': return viewCheckout();

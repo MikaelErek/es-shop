@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/_bootstrap.php';
+require_once __DIR__ . '/_session.php';
 
 require_method('POST');
 
@@ -123,11 +123,11 @@ try {
     $tmp = 'TMP-' . bin2hex(random_bytes(8));
     $ins = $pdo->prepare(
         'INSERT INTO orders (public_number, customer_name, phone, email, city, address, zip,
-                             delivery_method, payment_method, total, status)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)'
+                             delivery_method, payment_method, total, status, user_id)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
     );
     $ins->execute([$tmp, $name, $phone, $email, $city, $address, $zip, $delivery, $payment, $total,
-                   $payment === 'demo_card' ? 'paid_demo' : 'new']);
+                   $payment === 'demo_card' ? 'paid_demo' : 'new', $user['id'] ?? null]);
     $orderId = (int)$pdo->lastInsertId();
 
     $publicNumber = sprintf('EC-%s-%06d', date('Y'), $orderId);

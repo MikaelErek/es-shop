@@ -1,10 +1,8 @@
 // 3D-просмотр платы. Модуль подгружается лениво из app.js: import('./viewer3d.js').
 // Система координат: 1 единица = 1 см, плата в плоскости XZ, Y вверх, центр в (0,0,0),
 // длинная сторона вдоль X. Именно в ней заданы x, y, z в таблице board_components.
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as THREE from './vendor/three.js';
+import { OrbitControls, GLTFLoader, RoomEnvironment } from './vendor/three.js';
 import { BOARD_FALLBACK } from './board-fallback.js';
 
 const TOP = 0.08;                      // верхняя плоскость текстолита (толщина платы 0.16)
@@ -17,9 +15,9 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 let current = null;                    // одновременно открыт только один вьюер
 
-export function openViewer(product, trigger) {
+export function openViewer(product, trigger, draft) {
   if (current) return;
-  current = createViewer(product, trigger, () => { current = null; });
+  current = createViewer(product, trigger, () => { current = null; }, draft);
 }
 
 // ---------- данные ----------
@@ -172,7 +170,7 @@ function disposeTree(obj, seen = new Set()) {
 }
 
 // ---------- вьюер ----------
-function createViewer(product, trigger, onClosed) {
+function createViewer(product, trigger, onClosed, draft) {
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let closed = false, ready = false, raf = 0, selected = -1, autoTimer = 0;
   let renderer, scene, camera, controls, ro, outline, pmrem, envTex;
@@ -511,7 +509,7 @@ function createViewer(product, trigger, onClosed) {
 
   // --- старт ---
   (async () => {
-    const data = await loadBoardData(product);
+    const data = draft ?? await loadBoardData(product);
     if (closed) return;
     comps = data.components;
     renderList();

@@ -76,7 +76,7 @@ main { padding-bottom: 24px; }
 /* Формы */
 .field { display: flex; flex-direction: column; gap: 4px; font: 500 12px var(--mono); color: var(--mute); text-transform: uppercase; letter-spacing: .04em; min-width: 0; }
 .field.grow { flex: 1 1 220px; }
-input[type="text"], input[type="search"], input[type="number"], input[type="tel"], input[type="email"], select {
+textarea, input[type="password"], input[type="text"], input[type="search"], input[type="number"], input[type="tel"], input[type="email"], select {
   min-height: 44px; padding: 0 12px; width: 100%; font: 400 15px var(--mono); color: var(--ink);
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); text-transform: none; letter-spacing: 0;
 }
@@ -191,4 +191,36 @@ form.panel > .btn { margin-top: 16px; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   * { transition: none !important; animation: none !important; }
+}
+
+/* Кабинет и редактор платы */
+.account-login { max-width:480px; margin:48px auto; }
+.account-login h1 { font-size:clamp(28px,5vw,40px) }
+.account-login label,.board-fields label { margin-bottom:16px; min-width:0 }
+.account-login input,.board-fields :is(input,select,textarea) { width:100%; min-width:0 }
+.account-row,.account-tabs { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; margin:24px 0 }
+.account-tabs { justify-content:start; gap:0; border-block:1px solid var(--ink); font:500 14px var(--mono) }
+.account-tabs a { padding:12px 16px; text-decoration:none }
+.account-tabs a[aria-current] { background:var(--ink); color:var(--paper) }
+.account-tabs a:hover { box-shadow:inset 0 -3px var(--accent) }
+.order-record { border-top:1px solid var(--ink); padding:0 20px 20px; background:var(--card) }
+.order-record summary { cursor:pointer; text-decoration:underline; text-underline-offset:4px }
+.order-record strong { color:var(--pcb); font-weight:500 }
+.order-record time { color:var(--mute); font-size:14px }
+.board-grid { display:grid; grid-template-columns: minmax(0,2fr) minmax(0,3fr); gap:24px }
+.board-fields { min-width:0 }
+.board-fields textarea { padding-block:8px; resize:vertical; min-height:80px }
+.axes { display:grid; grid-template-columns:repeat(3,1fr); gap:12px }
+.axes input { font-family:var(--mono) }
+.part-list { display:grid; align-content:start; border-top:1px solid var(--ink) }
+.part-list button { text-align:left; padding:12px; color:var(--ink); background:var(--card); font:500 14px var(--mono); border:0; border-bottom:1px solid var(--line); cursor:pointer; overflow-wrap:anywhere }
+.part-list button:hover { box-shadow:inset 4px 0 var(--pcb) }
+.part-list button[aria-current] { color:var(--paper); background:var(--ink); box-shadow:inset 4px 0 var(--accent) }
+@media(max-width:720px){
+  .board-grid { grid-template-columns:100% }
+  .part-list { max-height:200px; overflow:auto }
+  .site-header nav .btn,.account-tabs a { padding:8px; font-size:13px }
+  .bar { flex-wrap:wrap; gap:4px; padding-block:8px }
+  .account-row { margin:16px 0 }
+  .account-row h1 { font-size:28px }
 }
