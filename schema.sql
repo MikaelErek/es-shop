@@ -108,7 +108,7 @@ INSERT INTO products (id, name, category_id, price, stock, short_desc, specs) VA
   '{"mcu":"ATmega328P","freq_mhz":16,"memory":"32 КБ Flash / 2 КБ SRAM","gpio":14,"interfaces":"UART, SPI, I2C","voltage":"5 В","size_mm":"68.6×53.4"}'),
  (2,'Arduino Nano',1,690.00,40,'Компактная плата для макетных плат.',
   '{"mcu":"ATmega328P","freq_mhz":16,"memory":"32 КБ Flash / 2 КБ SRAM","gpio":14,"interfaces":"UART, SPI, I2C","voltage":"5 В","size_mm":"45×18"}'),
- (3,'Arduino Mega 2560',1,2490.00,8,'Много портов для больших проектов.',
+ (3,'Arduino Mega 2560',1,2490.00,40,'Много портов для больших проектов.',
   '{"mcu":"ATmega2560","freq_mhz":16,"memory":"256 КБ Flash / 8 КБ SRAM","gpio":54,"interfaces":"4×UART, SPI, I2C","voltage":"5 В","size_mm":"101.5×53.3"}'),
  (4,'ESP32 DevKit V1',2,690.00,60,'Wi-Fi + Bluetooth, двухъядерный контроллер.',
   '{"mcu":"ESP32-WROOM-32","freq_mhz":240,"memory":"4 МБ Flash / 520 КБ SRAM","gpio":25,"interfaces":"UART, SPI, I2C, I2S, CAN, Wi-Fi, BLE","voltage":"3.3 В","size_mm":"51×28"}'),
