@@ -224,3 +224,19 @@ form.panel > .btn { margin-top: 16px; }
   .account-row { margin:16px 0 }
   .account-row h1 { font-size:28px }
 }
+
+.promo-party {
+  position: fixed; inset: 0; margin: auto; padding: 0; border: 0;
+  width: 100%; height: 100%; max-width: none; max-height: none;
+  background: transparent; color: var(--ink); overflow: auto;
+}
+.promo-party[open] { display: flex; }
+.promo-party::backdrop { background: rgb(10 19 16 / 62%); }
+.promo-party .panel {
+  position: relative; z-index: 1; margin: auto; padding: 32px 20px;
+  width: min(390px, 90%); text-align: center; background: var(--paper);
+  box-shadow: 0 18px 60px #0004; border-radius: 16px;
+}
+.promo-party .party-stars { font-size: 30px; color: var(--accent); }
+.promo-party h2 { margin: 12px 0 24px; }
+.promo-party i { position: fixed; top: -16px; width: 7px; height: 13px; pointer-events: none; }

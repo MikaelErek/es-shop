@@ -260,9 +260,85 @@
   }
 
   // ---------- корзина ----------
+  let promo = null;
+  const orderItems = () => Cart.items.map(i => ({ product_id: i.id, qty: i.qty }));
+  const eligible = lines => promo && lines.reduce((n, l) => n + l.qty, 0) >= promo.min_qty;
+  const discountCents = lines => eligible(lines)
+    ? Math.round(Math.round(subtotal(lines) * 100) * promo.percent / 100) : 0;
+
+  function promoRow(lines) {
+    if (!promo) return '';
+    if (!eligible(lines)) return `<p class="muted">Промокод ${esc(promo.code)} действует от ${promo.min_qty} шт. Скидка пока не применяется.</p>`;
+    return `<div class="sum-row"><span>Скидка ${esc(promo.code)} (${promo.percent}%)</span><span>−${money(discountCents(lines) / 100)}</span></div>`;
+  }
+
+  function celebratePoliteh() {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'promo-party';
+    dialog.setAttribute('aria-labelledby', 'party-title');
+    dialog.innerHTML = `
+      <form method="dialog" class="panel">
+        <div class="party-stars" aria-hidden="true">✦ ★ ✦</div>
+        <h2 id="party-title">Спасибо за внимания!</h2>
+        <button class="btn" autofocus>Закрыть</button>
+      </form>`;
+    document.body.append(dialog);
+    const close = () => dialog.close();
+    dialog.addEventListener('click', e => { if (e.target === dialog) close(); });
+    window.addEventListener('hashchange', close);
+    dialog.addEventListener('close', () => {
+      window.removeEventListener('hashchange', close);
+      dialog.remove();
+      document.querySelector('#promo-form button')?.focus({ preventScroll: true });
+    }, { once: true });
+    dialog.showModal();
+
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const colors = ['#ff874d', '#ffcc4d', '#54dca0', '#87baff', '#ff85ac'];
+    for (let i = 0; i < 56; i++) {
+      const piece = document.createElement('i');
+      piece.setAttribute('aria-hidden', 'true');
+      piece.style.left = Math.random() * 100 + '%';
+      piece.style.background = colors[i % colors.length];
+      dialog.append(piece);
+      const drift = Math.random() * 180 - 90;
+      piece.animate([
+        { transform: 'translateY(0) rotate(0)' },
+        { transform: `translate(${drift}px, 110vh) rotate(${360 + Math.random() * 720}deg)` }
+      ], { duration: 1400 + Math.random() * 1100, delay: Math.random() * 550 })
+        .onfinish = () => piece.remove();
+    }
+  }
+
+  async function applyPromo(form) {
+    if (promo) {
+      promo = null;
+      return viewCart();
+    }
+    const button = form.querySelector('button');
+    const error = form.querySelector('[role="alert"]');
+    const input = form.elements.promo;
+    button.disabled = input.readOnly = true;
+    error.textContent = '';
+    try {
+      const result = await Api.createOrder({ promo_code: input.value.trim(), items: orderItems() }, true);
+      if (!form.isConnected) return;
+      promo = result;
+      viewCart();
+      if (promo.code.toUpperCase() === 'POLITEH' && eligible(cartLines())) {
+        celebratePoliteh();
+      }
+    } catch (e) {
+      error.textContent = e.network ? 'Для проверки промокода нужен сервер.' : e.message;
+    } finally {
+      button.disabled = input.readOnly = false;
+    }
+  }
+
   function viewCart() {
     const lines = cartLines();
     if (!lines.length) {
+      promo = null;
       $app.innerHTML = `<h1 class="page-title">Корзина</h1>
         <div class="empty"><h2>Корзина пуста</h2>
           <p class="muted">Добавьте плату или датчик из каталога.</p>
@@ -291,6 +367,14 @@
         <aside class="panel alt" aria-label="Итог">
           <h2>Итого</h2>
           <div class="sum-row"><span>Товары (${Cart.count()} шт.)</span><span>${money(subtotal(lines))}</span></div>
+          <form id="promo-form" class="field">
+            <label for="promo">Промокод</label>
+            <input id="promo" name="promo" maxlength="40" required value="${esc(promo?.code || '')}" ${promo ? 'readonly' : ''}>
+            <button class="btn btn-outline" type="submit">${promo ? 'Убрать промокод' : 'Применить'}</button>
+            <span role="alert" class="error"></span>
+          </form>
+          ${promoRow(lines)}
+          ${eligible(lines) ? `<div class="sum-row sum-total"><span>Со скидкой</span><span>${money(subtotal(lines) - discountCents(lines) / 100)}</span></div>` : ''}
           <p class="muted">Доставка рассчитывается на следующем шаге.</p>
           <a class="btn btn-block" href="#/checkout">Оформить заказ</a>
           <button class="btn btn-ghost btn-block" data-action="clear-cart">Очистить корзину</button>
@@ -312,8 +396,9 @@
     return `<aside class="panel alt" aria-label="Состав заказа">
       <h2>Ваш заказ</h2>
       ${lines.map(({ p, qty }) => `<div class="sum-row"><span>${esc(p.name)} × ${qty}</span><span>${money(p.price * qty)}</span></div>`).join('')}
+      ${promoRow(lines)}
       <div class="sum-row"><span>Доставка: ${d.label}</span><span>${money(d.cost)}</span></div>
-      <div class="sum-row sum-total"><span>Итого</span><span>${money(sub + d.cost)}</span></div>
+      <div class="sum-row sum-total"><span>Итого</span><span>${money(sub + d.cost - discountCents(lines) / 100)}</span></div>
     </aside>`;
   }
 
@@ -405,21 +490,33 @@
     btn.disabled = true; btn.textContent = 'Оформляем…'; err.textContent = '';
     const lines = cartLines();
     // Цену не отправляем: сервер возьмёт её из БД
-    const payload = { ...state.form, items: Cart.items.map(i => ({ product_id: i.id, qty: i.qty })) };
+    const payload = { ...state.form, items: orderItems() };
+    if (eligible(lines)) {
+      payload.promo_code = promo.code;
+      payload.expected_discount = discountCents(lines);
+    }
     try {
       let res;
       try { res = await Api.createOrder(payload); }
       catch (e) {
         if (!e.network) throw e;
+        if (payload.promo_code) throw new Error('Для заказа со скидкой нужен сервер. Попробуйте ещё раз.');
         console.warn('[заказ] Сервер недоступен, заказ оформлен локально и не сохранён в БД');
         res = localOrder(lines);
       }
       state.lastOrder = { ...res, email: state.form.email, items: lines.map(l => ({ name: l.p.name, qty: l.qty })) };
+      promo = null;
       Cart.clear();
       state.form = { delivery_method: 'pickup', payment_method: 'demo_card' };
       location.hash = '#/done/' + encodeURIComponent(res.public_number);
     } catch (e) {
       btn.disabled = false; btn.textContent = 'Подтвердить заказ (демо)';
+      if (['invalid_promo', 'promo_changed'].includes(e.data?.error)) {
+        promo = null;
+        toast(e.message);
+        location.hash = '#/cart';
+        return;
+      }
       if (e.status === 422 && e.data?.fields) {          // ошибки валидации с сервера
         state.errors = e.data.fields; state.step = 1;
         toast('Сервер отклонил данные, исправьте поля');
@@ -469,6 +566,7 @@
   });
   $app.addEventListener('submit', e => {
     e.preventDefault();
+    if (e.target.id === 'promo-form') applyPromo(e.target);
     if (e.target.id === 'contacts') submitContacts(e.target);
     if (e.target.id === 'payment') submitPayment(e.target);
   });

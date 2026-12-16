@@ -29,29 +29,32 @@ if (!is_array($in)) {
 
 // ---- 2. Валидация на сервере ----
 $errors = [];
-$str = fn(string $k, int $min, int $max): string => trim((string)($in[$k] ?? ''));
+$preview = ($_GET['preview'] ?? '') === '1';
+if (!$preview) {
+    $str = fn(string $k, int $min, int $max): string => trim((string)($in[$k] ?? ''));
 
-$name    = $str('customer_name', 2, 100);
-$phone   = $str('phone', 10, 20);
-$email   = $str('email', 5, 150);
-$city    = $str('city', 2, 100);
-$address = $str('address', 5, 255);
-$zip     = $str('zip', 5, 10);
-$delivery = (string)($in['delivery_method'] ?? '');
-$payment  = (string)($in['payment_method'] ?? '');
+    $name    = $str('customer_name', 2, 100);
+    $phone   = $str('phone', 10, 20);
+    $email   = $str('email', 5, 150);
+    $city    = $str('city', 2, 100);
+    $address = $str('address', 5, 255);
+    $zip     = $str('zip', 5, 10);
+    $delivery = (string)($in['delivery_method'] ?? '');
+    $payment  = (string)($in['payment_method'] ?? '');
 
-if (mb_strlen($name) < 2 || mb_strlen($name) > 100)       $errors['customer_name'] = 'Укажите имя (2–100 символов)';
-// Телефон: допускаем +, пробелы, скобки, дефисы; цифр 10–15
-$digits = preg_replace('/\D/', '', $phone);
-if (!preg_match('/^\+?[0-9\s\-()]{10,20}$/', $phone) || strlen($digits) < 10 || strlen($digits) > 15) {
-    $errors['phone'] = 'Некорректный телефон';
+    if (mb_strlen($name) < 2 || mb_strlen($name) > 100)       $errors['customer_name'] = 'Укажите имя (2–100 символов)';
+    // Телефон: допускаем +, пробелы, скобки, дефисы; цифр 10–15
+    $digits = preg_replace('/\D/', '', $phone);
+    if (!preg_match('/^\+?[0-9\s\-()]{10,20}$/', $phone) || strlen($digits) < 10 || strlen($digits) > 15) {
+        $errors['phone'] = 'Некорректный телефон';
+    }
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 150) $errors['email'] = 'Некорректный email';
+    if (mb_strlen($city) < 2 || mb_strlen($city) > 100)       $errors['city'] = 'Укажите город';
+    if (mb_strlen($address) < 5 || mb_strlen($address) > 255) $errors['address'] = 'Укажите адрес (от 5 символов)';
+    if (!preg_match('/^\d{5,6}$/', $zip))                     $errors['zip'] = 'Индекс — 5 или 6 цифр';
+    if (!array_key_exists($delivery, DELIVERY_METHODS))       $errors['delivery_method'] = 'Неизвестный способ доставки';
+    if (!in_array($payment, PAYMENT_METHODS, true))           $errors['payment_method'] = 'Неизвестный способ оплаты';
 }
-if (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 150) $errors['email'] = 'Некорректный email';
-if (mb_strlen($city) < 2 || mb_strlen($city) > 100)       $errors['city'] = 'Укажите город';
-if (mb_strlen($address) < 5 || mb_strlen($address) > 255) $errors['address'] = 'Укажите адрес (от 5 символов)';
-if (!preg_match('/^\d{5,6}$/', $zip))                     $errors['zip'] = 'Индекс — 5 или 6 цифр';
-if (!array_key_exists($delivery, DELIVERY_METHODS))       $errors['delivery_method'] = 'Неизвестный способ доставки';
-if (!in_array($payment, PAYMENT_METHODS, true))           $errors['payment_method'] = 'Неизвестный способ оплаты';
 
 // Позиции: цену из браузера игнорируем, берём только product_id и qty
 $qtyById = [];
@@ -116,6 +119,35 @@ try {
         $totalCents += $priceCents * $qty;
         $lines[] = [$pid, $qty, $p['price']];
     }
+    $code = $in['promo_code'] ?? '';
+    if (!is_string($code) || mb_strlen($code) > 40) {
+        throw new OrderException(422, 'invalid_promo', 'Некорректный промокод');
+    }
+    $code = trim($code);
+    $discount = 0;
+    if ($preview || $code !== '') {
+        $query = $pdo->prepare('SELECT code, min_qty, discount_percent FROM promo_codes WHERE code = ? AND active = 1 LOCK IN SHARE MODE');
+        $query->execute([$code]);
+        $promo = $query->fetch();
+        if (!$promo || $code === '' || $promo['discount_percent'] < 1 || $promo['discount_percent'] > 100) {
+            throw new OrderException(422, 'invalid_promo', 'Промокод не найден или отключён');
+        }
+        $code = $promo['code'];
+        $min = (int)$promo['min_qty'];
+        $percent = (int)$promo['discount_percent'];
+        if ($preview) {
+            $pdo->rollBack();
+            json_response(200, ['code' => $code, 'min_qty' => $min, 'percent' => $percent]);
+        }
+        if (array_sum($qtyById) < $min) {
+            throw new OrderException(422, 'invalid_promo', "Промокод действует от $min шт.");
+        }
+        $discount = intdiv($totalCents * $percent + 50, 100);
+        if (isset($in['expected_discount']) && $in['expected_discount'] !== $discount) {
+            throw new OrderException(409, 'promo_changed', 'Скидка изменилась. Примените промокод заново.');
+        }
+    }
+    $totalCents -= $discount;
     $totalCents += DELIVERY_METHODS[$delivery] * 100;
     $total = number_format($totalCents / 100, 2, '.', '');
 
@@ -123,11 +155,12 @@ try {
     $tmp = 'TMP-' . bin2hex(random_bytes(8));
     $ins = $pdo->prepare(
         'INSERT INTO orders (public_number, customer_name, phone, email, city, address, zip,
-                             delivery_method, payment_method, total, status, user_id)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
+                             delivery_method, payment_method, total, status, user_id, promo_code, discount_amount)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
     );
     $ins->execute([$tmp, $name, $phone, $email, $city, $address, $zip, $delivery, $payment, $total,
-                   $payment === 'demo_card' ? 'paid_demo' : 'new', $user['id'] ?? null]);
+                   $payment === 'demo_card' ? 'paid_demo' : 'new', $user['id'] ?? null,
+                   $code === '' ? null : $code, $discount / 100]);
     $orderId = (int)$pdo->lastInsertId();
 
     $publicNumber = sprintf('EC-%s-%06d', date('Y'), $orderId);
