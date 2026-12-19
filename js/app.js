@@ -112,7 +112,7 @@
     document.title = title + ' — ЭлектроКомпонент';
     const h1 = $app.querySelector('h1');
     if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); }
-    window.scrollTo(0, 0);
+    window.scrollTo({ top: 0, left: 0, behavior: productTransition ? 'instant' : 'auto' });
   }
 
   async function loadAll() {
@@ -126,7 +126,7 @@
     const [, page, arg] = location.hash.split('/');
     if (page !== 'checkout') { state.step = 1; state.errors = {}; }
     switch (page) {
-      case 'account': return showAccount($app, arg, {esc, money, PAYMENT, DELIVERY, toast});
+      case 'account': return showAccount($app, arg, {esc, money, PAYMENT, DELIVERY, toast, loadAll});
       case 'product':  return viewProduct(+arg);
       case 'cart':     return viewCart();
       case 'checkout': return viewCheckout();
@@ -165,7 +165,7 @@
       </div>
       <div id="list" class="grid"></div>`;
     finishRender('Каталог');
-    refreshList();
+    return refreshList();
   }
 
   async function refreshList() {
@@ -244,6 +244,7 @@
           ${specs ? `<h2 style="margin-top:24px;font-size:1.25rem">Характеристики</h2><table class="specs"><tbody>${specs}</tbody></table>` : ''}
         </section>
       </div>`;
+    renderHardware($app, p, [...state.byId.values()], esc);
     finishRender(p.name);
   }
 
@@ -292,7 +293,7 @@
     }, { once: true });
     dialog.showModal();
 
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (reduceMotion()) return;
     const colors = ['#ff874d', '#ffcc4d', '#54dca0', '#87baff', '#ff85ac'];
     for (let i = 0; i < 56; i++) {
       const piece = document.createElement('i');
@@ -608,7 +609,66 @@
   }
 
   document.addEventListener('cart:change', () => { $count.textContent = Cart.count(); });
-  window.addEventListener('hashchange', route);
+  const themePicker = document.querySelector('.theme-picker');
+  const themeButton = themePicker.querySelector('summary');
+  const root = document.documentElement;
+  const reduceMotion = () => root.dataset.theme === 'contrast' ||
+    matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function showTheme() {
+    const radio = themePicker.querySelector('[value="' + (root.dataset.theme || 'auto') + '"]');
+    radio.checked = true;
+    themeButton.firstElementChild.replaceWith(radio.nextElementSibling.cloneNode(true));
+    themeButton.title = 'Оформление: ' + radio.parentElement.textContent.trim();
+    themeButton.setAttribute('aria-label', themeButton.title);
+  }
+  showTheme();
+  themePicker.addEventListener('change', event => {
+    const theme = event.target.value;
+    if (theme === 'auto') delete root.dataset.theme;
+    else root.dataset.theme = theme;
+    showTheme();
+    try { localStorage.setItem('es-shop.theme', theme); }
+    catch { /* Выбор останется активным до перезагрузки. */ }
+  });
+  function closeThemePicker() {
+    themePicker.open = false;
+    themeButton.focus({ preventScroll: true });
+  }
+  themePicker.addEventListener('click', event => {
+    if (event.target.closest('label') && event.detail > 0) closeThemePicker();
+  });
+  themePicker.addEventListener('keydown', event => {
+    if (event.key === 'Escape' || (event.target.matches('input') && event.key === 'Enter')) {
+      event.preventDefault();
+      closeThemePicker();
+    }
+  });
+  function dismissTheme(event) {
+    if (!themePicker.contains(event.target)) themePicker.open = false;
+  }
+  document.addEventListener('click', dismissTheme);
+  document.addEventListener('focusin', dismissTheme);
+
+  let productTransition;
+  window.addEventListener('hashchange', () => {
+    productTransition?.skipTransition();
+    productTransition = null;
+    const [, page, id] = location.hash.split('/');
+    const openingProduct = page === 'product' && state.byId.has(+id);
+    const returningToCatalog = !page && $app.querySelector('.product');
+    if ((!openingProduct && !returningToCatalog) || !document.startViewTransition ||
+        reduceMotion()) {
+      route();
+      return;
+    }
+    const transition = document.startViewTransition(() => {
+      if (productTransition === transition) return route();
+    });
+    productTransition = transition;
+    transition.finished.finally(() => {
+      if (productTransition === transition) productTransition = null;
+    });
+  });
 
   // ---------- старт ----------
   (async function init() {

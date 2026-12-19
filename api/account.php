@@ -3,10 +3,16 @@ declare(strict_types=1);
 require_once __DIR__ . '/_session.php';
 
 function failShop(string $message, int $code = 422): never {
+    if (db()->inTransaction()) db()->rollBack();
     json_response($code, compact('message'));
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    if (isset($_GET['section'])) {
+        if (empty($user['is_admin'])) failShop('Нужны права администратора',403);
+        require_once __DIR__ . '/_admin.php';
+        adminView((string)$_GET['section']);
+    }
     $orders = [];
     if ($user) {
         $admin = isset($_GET['admin']) && $user['is_admin'];
@@ -60,14 +66,35 @@ if (in_array($action, ['login','register'], true)) {
 }
 
 if (empty($user['is_admin'])) failShop('Нужны права администратора',403);
+require_once __DIR__ . '/_admin.php';
+db()->beginTransaction();
+if (!queryShop('SELECT is_admin FROM users WHERE id=? FOR UPDATE',[$user['id']])->fetchColumn())
+    failShop('Права администратора изменились',403);
+if (in_array($action,['product','promo','role'],true)) {
+    match ($action) {
+        'product'=>editProduct($data),
+        'promo'=>editPromo($data),
+        'role'=>editRole($data)
+    };
+    db()->commit();
+    json_response(200,['ok'=>true]);
+}
 $id = filter_var($data['id'] ?? null,FILTER_VALIDATE_INT);
 if (!$id || $id<1) failShop('Неверный номер');
 if ($action === 'status') {
     $status = $data['status'] ?? '';
     if (!in_array($status,['new','processing','assembled','shipped','done','cancelled'], true))
         failShop('Неизвестный статус');
-    if (!queryShop('SELECT id FROM orders WHERE id=?',[$id])->fetch()) failShop('Заказ не найден',404);
+    $order = queryShop('SELECT public_number,status FROM orders WHERE id=? FOR UPDATE',[$id])->fetch();
+    if (!$order) failShop('Заказ не найден',404);
+    if ($order['status']==='cancelled') failShop('Отменённый заказ закрыт',409);
+    if ($status==='cancelled') {
+        foreach (queryShop('SELECT product_id,qty FROM order_items WHERE order_id=? ORDER BY product_id',[$id]) as $item) {
+            queryShop('UPDATE products SET stock=stock+? WHERE id=?',[$item['qty'],$item['product_id']]);
+        }
+    }
     queryShop('UPDATE orders SET status=? WHERE id=?',[$status,$id]);
+    auditShop('Статус заказа',"{$order['public_number']} · {$order['status']} → $status");
 } elseif ($action === 'board') {
     $parts = $data['parts'] ?? null;
     if (!is_array($parts) || count($parts)>100) failShop('Допустимо до 100 компонентов');
@@ -87,7 +114,6 @@ if ($action === 'status') {
         }
         $rows[] = $row;
     }
-    db()->beginTransaction();
     if (!queryShop('SELECT id FROM products WHERE id=? FOR UPDATE',[$id])->fetch()) {
         db()->rollBack();
         failShop('Товар не найден',404);
@@ -95,6 +121,7 @@ if ($action === 'status') {
     queryShop('DELETE FROM board_components WHERE product_id=?',[$id]);
     foreach ($rows as $row) queryShop('INSERT INTO board_components
         (product_id,name,role,power,voltage,purpose,typical_use,x,y,z) VALUES (?,?,?,?,?,?,?,?,?,?)',$row);
-    db()->commit();
+    auditShop('3D-схема',"Товар #$id · деталей: ".count($rows));
 } else failShop('Неизвестная операция');
+db()->commit();
 json_response(200,['ok'=>true]);

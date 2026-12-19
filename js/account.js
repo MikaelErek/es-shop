@@ -1,4 +1,4 @@
-async function showAccount(app, tab, {esc, money, PAYMENT, DELIVERY, toast}) {
+async function showAccount(app, tab, {esc, money, PAYMENT, DELIVERY, toast, loadAll}) {
   const root = document.createElement('section');
   app.replaceChildren(root);
   root.textContent = 'Загрузка кабинета…';
@@ -24,7 +24,7 @@ async function showAccount(app, tab, {esc, money, PAYMENT, DELIVERY, toast}) {
     };
   }
   function home() {
-    if (location.hash === '#/account') showAccount(app, '', {esc,money,PAYMENT,DELIVERY,toast});
+    if (location.hash === '#/account') showAccount(app, '', {esc,money,PAYMENT,DELIVERY,toast,loadAll});
     else location.hash = '#/account';
   }
   try {
@@ -50,30 +50,59 @@ async function showAccount(app, tab, {esc, money, PAYMENT, DELIVERY, toast}) {
     const board = user.is_admin && tab==='board';
     root.innerHTML = `<div class="account-row"><h1>Личный кабинет</h1>
       <form>${esc(user.login)} <button type="submit" class="btn btn-ghost">Выйти</button></form></div>
-      ${user.is_admin?`<div class="account-tabs">${[['','Мои заказы'],['orders','Все заказы'],['board','3D-схемы']]
+      ${user.is_admin?`<div class="account-tabs">${[['','Мои заказы'],['orders','Все заказы'],['board','3D-схемы'],...Object.entries(adminTabs)]
         .map(([key,title])=>`<a ${key===(tab||'')?'aria-current="page"':''} href="#/account${key?'/'+key:''}">${title}</a>`).join('')}</div>`:''}
       <div id="workspace"></div>`;
     submit(root.querySelector('form'),async()=>{ await request({action:'logout'}); home(); });
     const area = root.querySelector('#workspace');
     if (board) return await editor(area);
+    if (user.is_admin && Object.hasOwn(adminTabs,tab))
+      return await renderAdmin(area,tab,{user,request,submit,esc,money,toast,loadAll});
     area.innerHTML = `<h2>${admin?'Все заказы':'История заказов'}</h2>` +
       (orders.map(o=>`<article class="order-record">
         <div class="account-row mono"><b>${esc(o.public_number)}</b><time>${esc(o.created_at)}</time>
         <strong>${labels[o.status]}</strong><b>${money(o.total)}</b></div>
         <p>Оплата — ${PAYMENT[o.payment_method]} · Доставка — ${DELIVERY[o.delivery_method]?.label}</p>
         <details><summary>Состав заказа</summary>${o.items.map(i=>`<p>${esc(i.name)} × ${i.qty} по ${money(i.price_at_order)}</p>`).join('')}</details>
-        ${admin?`<form class="account-row" data-id="${o.id}"><label class="field">Статус <select name="status">
+        ${admin && o.status!=='cancelled'?`<form class="account-row" data-id="${o.id}"><label class="field">Статус <select name="status">
         ${Object.entries(labels).filter(([k])=>k!=='paid_demo'||o.status===k).map(([k,v])=>
           `<option value="${k}" ${o.status===k?'selected':''}>${v}</option>`).join('')}</select></label>
         <button type="submit" class="btn btn-outline">Обновить</button></form>`:''}</article>`).join('') ||
         '<p>Заказов пока нет. <a href="#/">Перейти в каталог</a></p>');
+    function filterOrders() {
+      const search = area.querySelector('#order-search');
+      if (!search) return;
+      const term = search.value.trim().toLowerCase();
+      const status = area.querySelector('#order-status').value;
+      let count = 0;
+      area.querySelectorAll('.order-record').forEach((el,i)=>{
+        const order = orders[i];
+        el.hidden = !order.public_number.toLowerCase().includes(term) || !!(status && status!==order.status);
+        if (!el.hidden) count++;
+      });
+      area.querySelector('output').textContent = 'Найдено: '+count;
+    }
+    if (admin && orders.length) {
+      area.querySelector('h2').insertAdjacentHTML('afterend',`<div class="account-row">
+        <label class="field">Номер заказа<input type="search" id="order-search"></label>
+        <label class="field">Статус<select id="order-status"><option value="">Все статусы</option>
+        ${Object.entries(labels).map(([key,title])=>`<option value="${key}">${title}</option>`).join('')}</select></label>
+        <output></output></div>`);
+      area.querySelector('#order-search').oninput = filterOrders;
+      area.querySelector('#order-status').onchange = filterOrders;
+      filterOrders();
+    }
     area.querySelectorAll('form').forEach(f=>submit(f,async fd=>{
       const status = fd.get('status');
       const badge = f.parentNode.querySelector('strong');
       if (badge.textContent===labels[status]) return;
+      if (status==='cancelled' && !confirm('Отменить заказ и вернуть товары на склад? Возобновить заказ будет нельзя.')) return;
       await request({action:'status',id:f.dataset.id,status});
       f.querySelector('[value=paid_demo]')?.remove();
       badge.textContent=labels[status];
+      orders.find(order=>+order.id===+f.dataset.id).status=status;
+      filterOrders();
+      if (status==='cancelled') { f.remove(); await loadAll(); }
       toast('Статус обновлён');
     }));
   } catch(err) { root.textContent=err.message; }

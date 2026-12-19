@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 720">
+  <style>
+    svg { color: #297450 }
+    .pulse { stroke: #00ac68; stroke-width: 2.8; stroke-dasharray: 22 980; stroke-dashoffset: 24 }
+    @media (prefers-color-scheme: dark) {
+      svg { color: #62ba90 }
+      .pulse { stroke: #98ffca }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .pulse { animation: signal 8s linear infinite }
+      .return { animation-delay: -4s; animation-direction: reverse }
+    }
+    @keyframes signal { to { stroke-dashoffset: -976 } }
+  </style>
+  <g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round">
+    <path id="bus" d="M22 0V90L83 151V237L34 286V409L95 470V560L22 633V720"/>
+    <path id="data" d="M138 0V66L113 91V264L65 312V388L135 458V589L102 622V684L138 720"/>
+    <path d="M34 0V85L95 146V242L46 291V404L107 465V565L34 638V720
+      M0 120L51 171V203 M0 132L39 171V203 M0 365H19V318
+      M160 148L126 182V227 M160 297H130L87 340V361
+      M0 442L54 496V542L0 596 M0 456L42 498V537L0 579
+      M160 520H148V572 M160 654H124V630 M52 720V650L80 622"/>
+    <g stroke-width="3">
+      <circle cx="51" cy="208" r="4"/><circle cx="39" cy="208" r="4"/>
+      <circle cx="19" cy="313" r="4"/><circle cx="126" cy="232" r="4"/>
+      <circle cx="87" cy="366" r="5"/><circle cx="148" cy="577" r="4"/>
+      <circle cx="124" cy="625" r="4"/><circle cx="84" cy="618" r="4"/>
+    </g>
+    <use href="#bus" class="pulse"/>
+    <use href="#data" class="pulse return"/>
+  </g>
+  <g font-family="monospace" font-size="11" fill="currentColor">
+    <text x="46" y="54">R1</text><text x="30" y="231">3.3V</text>
+    <text x="121" y="255">C4</text><text x="100" y="370">GND</text>
+    <text x="62" y="526">D2</text><text x="64" y="677">SCL</text>
+  </g>
+</svg>

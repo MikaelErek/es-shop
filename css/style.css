@@ -11,7 +11,7 @@
   --radius: 2px;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme]) {
     color-scheme: dark; --paper: #121513; --card: #1a1e1b; --ink: #ece8da; --mute: #98968a; --line: #2e332f;
     --accent: #e8703a; --accent-ink: #121513; --pcb: #5fb48a; --danger: #ff8a78;
   }
@@ -50,8 +50,24 @@ h1:focus, main:focus { outline: none; }
 .logo svg { color: var(--accent); }
 nav { display: flex; gap: 4px; }
 .badge { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--ink); color: var(--paper); font: 500 12px var(--mono); }
-.site-footer { border-top: 1px solid var(--ink); margin-top: 56px; padding: 24px 0; font: 400 13px var(--mono); }
+.site-footer { border-top: 1px solid var(--ink); margin-top: 56px; padding: 24px 0; font: 400 13px/1.5 var(--mono); }
 main { padding-bottom: 24px; }
+
+/* Переход к товару. Шапка и боковые дорожки остаются на месте. */
+@media (prefers-reduced-motion: no-preference) {
+  .site-header { view-transition-name: shop-header; }
+  body::before { view-transition-name: circuit-left; }
+  body::after { view-transition-name: circuit-right; }
+  :root:has(#app > .grid) { --slide-exit: 32%; --slide-enter: -55%; }
+  ::view-transition-old(root) { animation: shop-exit .32s ease-in both; }
+  ::view-transition-new(root) { animation: product-enter .42s cubic-bezier(.22,.75,.25,1) both; }
+}
+@keyframes shop-exit {
+  to { transform: translateX(var(--slide-exit, -32%)); opacity: 0; }
+}
+@keyframes product-enter {
+  from { transform: translateX(var(--slide-enter, 55%)); opacity: 0; }
+}
 
 /* Кнопки */
 .btn {
@@ -105,8 +121,19 @@ legend { font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: 
 .refine .field.grow { flex: 1 1 220px; }
 
 /* Каталог */
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); border-top: 1px solid var(--ink); border-left: 1px solid var(--line); }
-.card { position: relative; display: flex; flex-direction: column; background: var(--card); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 12px; }
+.card { position: relative; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.card .art { border-radius: 7px 7px 0 0; }
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :is(.card-foot .btn, .product .btn, .chip) {
+    transition: background-color .50s, color .35s, border-color .15s, transform .15s ease-out, box-shadow .15s;
+  }
+  :is(.card-foot .btn, .product .btn, .chip):hover:not(:disabled, [aria-disabled="true"], :active) {
+    transform: translateY(-1px);
+    box-shadow: 0 2px 4px rgb(0 0 0 / 12%);
+  }
+}
 .art {
   aspect-ratio: 4 / 3; display: grid; place-items: center; color: var(--pcb); border-bottom: 1px solid var(--line);
   background:
@@ -136,9 +163,12 @@ legend { font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: 
 
 /* Карточка товара */
 .crumbs { margin: 20px 0 16px; font: 400 13px var(--mono); color: var(--mute); }
-.product { display: grid; gap: 32px; grid-template-columns: 1fr; margin-top: 8px; }
-@media (min-width: 800px) { .product { grid-template-columns: 5fr 6fr; } }
-.product-visual { aspect-ratio: 4 / 3; border: 1px solid var(--line); background-color: var(--card); position: relative; }
+.product > * { min-width: 0; overflow-wrap: anywhere; }
+.product .specs { table-layout: fixed; }
+.product .specs td { padding-left: 12px; }
+.product { display: grid; align-items: start; padding-bottom: 16px; gap: 32px; grid-template-columns: minmax(0, 1fr); margin-top: 8px; }
+@media (min-width: 800px) { .product { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); } }
+.product-visual { width: 100%; aspect-ratio: 4 / 3; border: 1px solid var(--line); background-color: var(--card); position: relative; }
 .product-visual svg { width: 70%; }
 .product h1 { font-size: clamp(1.75rem, 4vw, 2.75rem); margin-bottom: 8px; }
 .product .price { font-size: 28px; margin-top: 12px; }

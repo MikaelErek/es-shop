@@ -1,0 +1,19 @@
+/* Оставляем свободное поле вокруг контейнера шириной 1120px. */
+@media screen and (min-width: 1360px) and (forced-colors: none) {
+  body::before, body::after {
+    content: "";
+    position: fixed;
+    inset-block: 62px 0;
+    width: min(260px, calc(50% - 584px));
+    pointer-events: none;
+    background: url("circuit.svg") left top / 100% auto repeat-y;
+    opacity: .46;
+    mask-image: linear-gradient(to right, black 30%, transparent);
+  }
+  body::before { left: 0; }
+  body::after {
+    right: 0;
+    background-position: right -184px;
+    mask-image: linear-gradient(to left, black 30%, transparent);
+  }
+}
