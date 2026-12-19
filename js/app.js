@@ -66,15 +66,40 @@
     toastTimer = setTimeout(() => $toast.classList.remove('show'), 3200);
   }
 
-  // Иконка-заглушка вместо фото (ресурсов не нужно)
-  const chip = () => `<svg viewBox="0 0 28 28" aria-hidden="true" focusable="false">
-    <rect x="6" y="6" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/>
-    <path d="M10 2v4M14 2v4M18 2v4M10 22v4M14 22v4M18 22v4M2 10h4M2 14h4M2 18h4M22 10h4M22 14h4M22 18h4"
-          stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+  // Артикул в стиле даташита: префикс категории + номер товара
+  const PREFIX = { arduino: 'ARDUINO', esp: 'ESP32', pico: 'RASPBERRY', stm32: 'STM32', ics: 'IC', sensors: 'SENSORS', modules: 'MODULES' };
+  const partNo = p => {
+    const slug = (state.categories.find(c => c.id === p.category_id) || {}).slug;
+    return `${PREFIX[slug] || 'XX'}-${String(p.id).padStart(3, '0')}`;
+  };
 
-  const stockHtml = p => p.stock > 0
-    ? `<span class="stock">В наличии: ${p.stock} шт.</span>`
-    : `<span class="stock out">Нет в наличии</span>`;
+  // Рисованная микросхема вместо фото: число выводов зависит от GPIO (ресурсов не нужно)
+  const chip = p => {
+    const gpio = +(p.specs && p.specs.gpio) || 12;
+    const side = Math.max(3, Math.min(9, Math.round(gpio / 4)));
+    let pins = '';
+    for (let i = 0; i < side; i++) {
+      const x = 22 + i * (156 / Math.max(side - 1, 1));
+      pins += `<path d="M${x} 14v14M${x} 92v14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`;
+    }
+    return `<svg viewBox="0 0 200 120" aria-hidden="true" focusable="false">
+      <rect x="10" y="28" width="180" height="64" rx="4" fill="var(--card)" stroke="currentColor" stroke-width="2.5"/>${pins}
+      <circle cx="26" cy="44" r="4" fill="currentColor"/>
+      <text x="100" y="66" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="12" fill="currentColor">${esc(partNo(p))}</text></svg>`;
+  };
+
+  // До трёх ключевых строк характеристик для карточки каталога
+  const SPEC_ROWS = [['Ядро', 'mcu'], ['Частота', 'freq_mhz'], ['Питание', 'voltage'], ['Тип', 'type'], ['Корпус', 'package']];
+  const cardSpecs = p => SPEC_ROWS
+    .filter(([, k]) => p.specs && p.specs[k] != null && p.specs[k] !== '')
+    .slice(0, 3)
+    .map(([l, k]) => `<dt>${l}</dt><dd>${esc(k === 'freq_mhz' ? p.specs[k] + ' МГц' : p.specs[k])}</dd>`).join('');
+
+  const stockHtml = p => p.stock <= 0
+    ? `<span class="stock out">Нет в наличии</span>`
+    : p.stock < 10
+      ? `<span class="stock low">Осталось ${p.stock} шт.</span>`
+      : `<span class="stock">В наличии: ${p.stock} шт.</span>`;
 
   const cartLines = () => Cart.items
     .map(i => ({ p: state.byId.get(i.id), qty: i.qty }))
@@ -87,7 +112,7 @@
     document.title = title + ' — ЭлектроКомпонент';
     const h1 = $app.querySelector('h1');
     if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); }
-    window.scrollTo(0, 0);
+    window.scrollTo({ top: 0, left: 0, behavior: productTransition ? 'instant' : 'auto' });
   }
 
   async function loadAll() {
@@ -101,6 +126,7 @@
     const [, page, arg] = location.hash.split('/');
     if (page !== 'checkout') { state.step = 1; state.errors = {}; }
     switch (page) {
+      case 'account': return showAccount($app, arg, {esc, money, PAYMENT, DELIVERY, toast, loadAll});
       case 'product':  return viewProduct(+arg);
       case 'cart':     return viewCart();
       case 'checkout': return viewCheckout();
@@ -115,26 +141,31 @@
   function viewCatalog() {
     const f = state.filters;
     $app.innerHTML = `
-      <h1>Каталог электронных компонентов</h1>
+      <section class="intro">
+        <h1>Платы, датчики,<br>модули — <em>в наличии</em></h1>
+        <p>Arduino, ESP32, Pico и STM32. Цена, напряжение и память видны сразу, без открытия карточки.</p>
+      </section>
       <div id="offline-note"></div>
-      <form id="filters" class="filters" role="search" aria-label="Фильтры каталога">
-        <label class="field grow">Поиск
-          <input type="search" name="search" value="${esc(f.search)}" placeholder="Например, ESP32"></label>
-        <label class="field">Категория
-          <select name="category"><option value="">Все</option>
-            ${state.categories.map(c => `<option value="${c.id}"${String(c.id) === String(f.category) ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}
-          </select></label>
-        <label class="field">Цена от, ₽
-          <input type="number" name="min_price" min="0" step="10" inputmode="numeric" value="${esc(f.min_price)}"></label>
-        <label class="field">Цена до, ₽
-          <input type="number" name="max_price" min="0" step="10" inputmode="numeric" value="${esc(f.max_price)}"></label>
-        <label class="check"><input type="checkbox" name="in_stock"${f.in_stock ? ' checked' : ''}> Только в наличии</label>
-        <button type="button" class="btn btn-ghost" data-action="reset-filters">Сбросить</button>
-      </form>
-      <p id="found" class="muted" aria-live="polite"></p>
+      <div class="filters">
+        <div class="chips" role="group" aria-label="Фильтр по категории">
+          ${[{ id: '', name: 'Все' }, ...state.categories].map(c =>
+            `<button type="button" class="chip" data-action="set-cat" data-cat="${c.id}" aria-pressed="${String(c.id) === String(f.category)}">${esc(c.name)}</button>`).join('')}
+          <span id="found" class="count" aria-live="polite"></span>
+        </div>
+        <form id="filters" class="refine" role="search" aria-label="Поиск и цена">
+          <label class="field grow">Поиск
+            <input type="search" name="search" value="${esc(f.search)}" placeholder="Например, ESP32"></label>
+          <label class="field">Цена от, ₽
+            <input type="number" name="min_price" min="0" step="10" inputmode="numeric" value="${esc(f.min_price)}"></label>
+          <label class="field">Цена до, ₽
+            <input type="number" name="max_price" min="0" step="10" inputmode="numeric" value="${esc(f.max_price)}"></label>
+          <label class="check"><input type="checkbox" name="in_stock"${f.in_stock ? ' checked' : ''}> Только в наличии</label>
+          <button type="button" class="btn btn-ghost" data-action="reset-filters">Сбросить</button>
+        </form>
+      </div>
       <div id="list" class="grid"></div>`;
     finishRender('Каталог');
-    refreshList();
+    return refreshList();
   }
 
   async function refreshList() {
@@ -152,19 +183,20 @@
 
     document.getElementById('offline-note').innerHTML = Api.offline
       ? `<div class="note"><strong>Демо-режим без сервера</strong>Показан локальный каталог. Запустите PHP-сервер, чтобы работать с MySQL.</div>` : '';
-    document.getElementById('found').textContent = `Найдено товаров: ${res.items.length}`;
+    document.getElementById('found').textContent = `${res.items.length} поз.`;
 
     $list.innerHTML = res.items.length ? res.items.map(p => `
       <article class="card">
-        <div class="card-visual">${chip()}</div>
+        <div class="art">${chip(p)}</div>
         <div class="card-body">
-          <span class="card-cat">${esc(p.category_name)}</span>
           <h2 class="card-title"><a href="#/product/${p.id}">${esc(p.name)}</a></h2>
-          <p class="card-desc">${esc(p.short_desc)}</p>
-          <div class="price">${money(p.price, p.currency)}</div>
-          ${stockHtml(p)}
-          <button class="btn" data-action="add" data-id="${p.id}"${p.stock ? '' : ' disabled'}
-                  aria-label="В корзину: ${esc(p.name)}">В корзину</button>
+          <span class="card-cat">${esc(p.category_name)}</span>
+          <dl class="spec">${cardSpecs(p)}</dl>
+          <div class="card-foot">
+            <div><div class="price">${money(p.price, p.currency)}</div>${stockHtml(p)}</div>
+            <button class="btn" data-action="add" data-id="${p.id}"${p.stock ? '' : ' disabled'}
+                    aria-label="В корзину: ${esc(p.name)}">В корзину</button>
+          </div>
         </div>
       </article>`).join('') : `
       <div class="empty" style="grid-column:1/-1">
@@ -178,7 +210,7 @@
   function readFilters() {
     const fd = new FormData(document.getElementById('filters'));
     state.filters = {
-      search: String(fd.get('search') || ''), category: String(fd.get('category') || ''),
+      search: String(fd.get('search') || ''), category: state.filters.category,
       min_price: String(fd.get('min_price') || ''), max_price: String(fd.get('max_price') || ''),
       in_stock: fd.get('in_stock') === 'on'
     };
@@ -194,9 +226,9 @@
     const specs = Object.entries(p.specs || {}).map(([k, v]) =>
       `<tr><th scope="row">${esc(SPEC_LABELS[k] || k)}</th><td>${esc(v)}</td></tr>`).join('');
     $app.innerHTML = `
-      <p class="crumbs"><a href="#/">← Каталог</a> / ${esc(p.category_name)}</p>
+      <p class="crumbs"><a href="#/">← Каталог</a> / ${esc(p.category_name)} / ${esc(partNo(p))}</p>
       <div class="product">
-        <div class="product-visual">${chip()}</div>
+        <div class="product-visual art"><span class="pn">${esc(partNo(p))}</span>${chip(p)}</div>
         <section aria-labelledby="pt">
           <h1 id="pt">${esc(p.name)}</h1>
           <p>${esc(p.short_desc)}</p>
@@ -209,9 +241,10 @@
           </div>
           <button class="btn btn-outline btn-block" data-action="open3d" data-id="${p.id}">
             Посмотреть характеристики в 3D</button>
-          ${specs ? `<h2 style="margin-top:24px">Характеристики</h2><table class="specs"><tbody>${specs}</tbody></table>` : ''}
+          ${specs ? `<h2 style="margin-top:24px;font-size:1.25rem">Характеристики</h2><table class="specs"><tbody>${specs}</tbody></table>` : ''}
         </section>
       </div>`;
+    renderHardware($app, p, [...state.byId.values()], esc);
     finishRender(p.name);
   }
 
@@ -227,16 +260,92 @@
   }
 
   // ---------- корзина ----------
+  let promo = null;
+  const orderItems = () => Cart.items.map(i => ({ product_id: i.id, qty: i.qty }));
+  const eligible = lines => promo && lines.reduce((n, l) => n + l.qty, 0) >= promo.min_qty;
+  const discountCents = lines => eligible(lines)
+    ? Math.round(Math.round(subtotal(lines) * 100) * promo.percent / 100) : 0;
+
+  function promoRow(lines) {
+    if (!promo) return '';
+    if (!eligible(lines)) return `<p class="muted">Промокод ${esc(promo.code)} действует от ${promo.min_qty} шт. Скидка пока не применяется.</p>`;
+    return `<div class="sum-row"><span>Скидка ${esc(promo.code)} (${promo.percent}%)</span><span>−${money(discountCents(lines) / 100)}</span></div>`;
+  }
+
+  function celebratePoliteh() {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'promo-party';
+    dialog.setAttribute('aria-labelledby', 'party-title');
+    dialog.innerHTML = `
+      <form method="dialog" class="panel">
+        <div class="party-stars" aria-hidden="true">✦ ★ ✦</div>
+        <h2 id="party-title">Спасибо за внимания!</h2>
+        <button class="btn" autofocus>Закрыть</button>
+      </form>`;
+    document.body.append(dialog);
+    const close = () => dialog.close();
+    dialog.addEventListener('click', e => { if (e.target === dialog) close(); });
+    window.addEventListener('hashchange', close);
+    dialog.addEventListener('close', () => {
+      window.removeEventListener('hashchange', close);
+      dialog.remove();
+      document.querySelector('#promo-form button')?.focus({ preventScroll: true });
+    }, { once: true });
+    dialog.showModal();
+
+    if (reduceMotion()) return;
+    const colors = ['#ff874d', '#ffcc4d', '#54dca0', '#87baff', '#ff85ac'];
+    for (let i = 0; i < 56; i++) {
+      const piece = document.createElement('i');
+      piece.setAttribute('aria-hidden', 'true');
+      piece.style.left = Math.random() * 100 + '%';
+      piece.style.background = colors[i % colors.length];
+      dialog.append(piece);
+      const drift = Math.random() * 180 - 90;
+      piece.animate([
+        { transform: 'translateY(0) rotate(0)' },
+        { transform: `translate(${drift}px, 110vh) rotate(${360 + Math.random() * 720}deg)` }
+      ], { duration: 1400 + Math.random() * 1100, delay: Math.random() * 550 })
+        .onfinish = () => piece.remove();
+    }
+  }
+
+  async function applyPromo(form) {
+    if (promo) {
+      promo = null;
+      return viewCart();
+    }
+    const button = form.querySelector('button');
+    const error = form.querySelector('[role="alert"]');
+    const input = form.elements.promo;
+    button.disabled = input.readOnly = true;
+    error.textContent = '';
+    try {
+      const result = await Api.createOrder({ promo_code: input.value.trim(), items: orderItems() }, true);
+      if (!form.isConnected) return;
+      promo = result;
+      viewCart();
+      if (promo.code.toUpperCase() === 'POLITEH' && eligible(cartLines())) {
+        celebratePoliteh();
+      }
+    } catch (e) {
+      error.textContent = e.network ? 'Для проверки промокода нужен сервер.' : e.message;
+    } finally {
+      button.disabled = input.readOnly = false;
+    }
+  }
+
   function viewCart() {
     const lines = cartLines();
     if (!lines.length) {
-      $app.innerHTML = `<h1>Корзина</h1>
+      promo = null;
+      $app.innerHTML = `<h1 class="page-title">Корзина</h1>
         <div class="empty"><h2>Корзина пуста</h2>
           <p class="muted">Добавьте плату или датчик из каталога.</p>
           <a class="btn" href="#/">Перейти в каталог</a></div>`;
       return finishRender('Корзина');
     }
-    $app.innerHTML = `<h1>Корзина</h1>
+    $app.innerHTML = `<h1 class="page-title">Корзина</h1>
       <div class="layout">
         <section class="panel" aria-label="Товары в корзине">
           ${lines.map(({ p, qty }) => `
@@ -258,6 +367,14 @@
         <aside class="panel alt" aria-label="Итог">
           <h2>Итого</h2>
           <div class="sum-row"><span>Товары (${Cart.count()} шт.)</span><span>${money(subtotal(lines))}</span></div>
+          <form id="promo-form" class="field">
+            <label for="promo">Промокод</label>
+            <input id="promo" name="promo" maxlength="40" required value="${esc(promo?.code || '')}" ${promo ? 'readonly' : ''}>
+            <button class="btn btn-outline" type="submit">${promo ? 'Убрать промокод' : 'Применить'}</button>
+            <span role="alert" class="error"></span>
+          </form>
+          ${promoRow(lines)}
+          ${eligible(lines) ? `<div class="sum-row sum-total"><span>Со скидкой</span><span>${money(subtotal(lines) - discountCents(lines) / 100)}</span></div>` : ''}
           <p class="muted">Доставка рассчитывается на следующем шаге.</p>
           <a class="btn btn-block" href="#/checkout">Оформить заказ</a>
           <button class="btn btn-ghost btn-block" data-action="clear-cart">Очистить корзину</button>
@@ -279,8 +396,9 @@
     return `<aside class="panel alt" aria-label="Состав заказа">
       <h2>Ваш заказ</h2>
       ${lines.map(({ p, qty }) => `<div class="sum-row"><span>${esc(p.name)} × ${qty}</span><span>${money(p.price * qty)}</span></div>`).join('')}
+      ${promoRow(lines)}
       <div class="sum-row"><span>Доставка: ${d.label}</span><span>${money(d.cost)}</span></div>
-      <div class="sum-row sum-total"><span>Итого</span><span>${money(sub + d.cost)}</span></div>
+      <div class="sum-row sum-total"><span>Итого</span><span>${money(sub + d.cost - discountCents(lines) / 100)}</span></div>
     </aside>`;
   }
 
@@ -300,7 +418,7 @@
                ${err ? `aria-invalid="true" aria-describedby="e-${name}"` : ''}>
         ${err ? `<p class="error" id="e-${name}">${esc(err)}</p>` : ''}</div>`;
     };
-    $app.innerHTML = `<h1>Оформление заказа</h1>${steps()}
+    $app.innerHTML = `<h1 class="page-title">Оформление заказа</h1>${steps()}
       <div class="layout">
         <form id="contacts" class="panel" novalidate>
           <div class="form-grid">${FIELDS.map(field).join('')}</div>
@@ -320,7 +438,7 @@
   }
 
   function stepPayment(lines) {
-    $app.innerHTML = `<h1>Оплата</h1>${steps()}
+    $app.innerHTML = `<h1 class="page-title">Оплата</h1>${steps()}
       <div class="layout">
         <form id="payment" class="panel" novalidate>
           <!-- Плашка обязательна по ТЗ: оплата только имитируется, полей карты нет -->
@@ -372,21 +490,33 @@
     btn.disabled = true; btn.textContent = 'Оформляем…'; err.textContent = '';
     const lines = cartLines();
     // Цену не отправляем: сервер возьмёт её из БД
-    const payload = { ...state.form, items: Cart.items.map(i => ({ product_id: i.id, qty: i.qty })) };
+    const payload = { ...state.form, items: orderItems() };
+    if (eligible(lines)) {
+      payload.promo_code = promo.code;
+      payload.expected_discount = discountCents(lines);
+    }
     try {
       let res;
       try { res = await Api.createOrder(payload); }
       catch (e) {
         if (!e.network) throw e;
+        if (payload.promo_code) throw new Error('Для заказа со скидкой нужен сервер. Попробуйте ещё раз.');
         console.warn('[заказ] Сервер недоступен, заказ оформлен локально и не сохранён в БД');
         res = localOrder(lines);
       }
       state.lastOrder = { ...res, email: state.form.email, items: lines.map(l => ({ name: l.p.name, qty: l.qty })) };
+      promo = null;
       Cart.clear();
       state.form = { delivery_method: 'pickup', payment_method: 'demo_card' };
       location.hash = '#/done/' + encodeURIComponent(res.public_number);
     } catch (e) {
       btn.disabled = false; btn.textContent = 'Подтвердить заказ (демо)';
+      if (['invalid_promo', 'promo_changed'].includes(e.data?.error)) {
+        promo = null;
+        toast(e.message);
+        location.hash = '#/cart';
+        return;
+      }
       if (e.status === 422 && e.data?.fields) {          // ошибки валидации с сервера
         state.errors = e.data.fields; state.step = 1;
         toast('Сервер отклонил данные, исправьте поля');
@@ -436,6 +566,7 @@
   });
   $app.addEventListener('submit', e => {
     e.preventDefault();
+    if (e.target.id === 'promo-form') applyPromo(e.target);
     if (e.target.id === 'contacts') submitContacts(e.target);
     if (e.target.id === 'payment') submitPayment(e.target);
   });
@@ -445,7 +576,7 @@
     if (!el) return;
     const id = +el.dataset.id;
     const p = state.byId.get(id);
-    if (!p && !['reset-filters', 'clear-cart', 'back-step'].includes(el.dataset.action)) {
+    if (!p && !['reset-filters', 'clear-cart', 'back-step', 'set-cat'].includes(el.dataset.action)) {
       toast('Товар больше недоступен');
       return;
     }
@@ -462,6 +593,7 @@
       case 'remove': Cart.remove(id); viewCart(); toast('Товар удалён'); break;
       case 'clear-cart': Cart.clear(); viewCart(); break;
       case 'open3d': open3d(p, el); break;
+      case 'set-cat': state.filters.category = el.dataset.cat; viewCatalog(); break;
       case 'back-step': state.step = 1; viewCheckout(); break;
       case 'reset-filters':
         state.filters = { search: '', category: '', min_price: '', max_price: '', in_stock: false };
@@ -477,7 +609,66 @@
   }
 
   document.addEventListener('cart:change', () => { $count.textContent = Cart.count(); });
-  window.addEventListener('hashchange', route);
+  const themePicker = document.querySelector('.theme-picker');
+  const themeButton = themePicker.querySelector('summary');
+  const root = document.documentElement;
+  const reduceMotion = () => root.dataset.theme === 'contrast' ||
+    matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function showTheme() {
+    const radio = themePicker.querySelector('[value="' + (root.dataset.theme || 'auto') + '"]');
+    radio.checked = true;
+    themeButton.firstElementChild.replaceWith(radio.nextElementSibling.cloneNode(true));
+    themeButton.title = 'Оформление: ' + radio.parentElement.textContent.trim();
+    themeButton.setAttribute('aria-label', themeButton.title);
+  }
+  showTheme();
+  themePicker.addEventListener('change', event => {
+    const theme = event.target.value;
+    if (theme === 'auto') delete root.dataset.theme;
+    else root.dataset.theme = theme;
+    showTheme();
+    try { localStorage.setItem('es-shop.theme', theme); }
+    catch { /* Выбор останется активным до перезагрузки. */ }
+  });
+  function closeThemePicker() {
+    themePicker.open = false;
+    themeButton.focus({ preventScroll: true });
+  }
+  themePicker.addEventListener('click', event => {
+    if (event.target.closest('label') && event.detail > 0) closeThemePicker();
+  });
+  themePicker.addEventListener('keydown', event => {
+    if (event.key === 'Escape' || (event.target.matches('input') && event.key === 'Enter')) {
+      event.preventDefault();
+      closeThemePicker();
+    }
+  });
+  function dismissTheme(event) {
+    if (!themePicker.contains(event.target)) themePicker.open = false;
+  }
+  document.addEventListener('click', dismissTheme);
+  document.addEventListener('focusin', dismissTheme);
+
+  let productTransition;
+  window.addEventListener('hashchange', () => {
+    productTransition?.skipTransition();
+    productTransition = null;
+    const [, page, id] = location.hash.split('/');
+    const openingProduct = page === 'product' && state.byId.has(+id);
+    const returningToCatalog = !page && $app.querySelector('.product');
+    if ((!openingProduct && !returningToCatalog) || !document.startViewTransition ||
+        reduceMotion()) {
+      route();
+      return;
+    }
+    const transition = document.startViewTransition(() => {
+      if (productTransition === transition) return route();
+    });
+    productTransition = transition;
+    transition.finished.finally(() => {
+      if (productTransition === transition) productTransition = null;
+    });
+  });
 
   // ---------- старт ----------
   (async function init() {

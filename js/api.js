@@ -72,8 +72,8 @@ const Api = (() => {
     },
 
     // Бросает ошибку с .network = true, если сервера нет; решение о локальном заказе принимает app.js
-    createOrder(payload) {
-      return request(BASE + 'order.php', {
+    createOrder(payload, preview = false) {
+      return request(BASE + 'order.php' + (preview ? '?preview=1' : ''), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(payload)

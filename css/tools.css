@@ -1,0 +1,38 @@
+.hardware, .admin-columns { display:grid; gap:24px; align-items:start; grid-template-columns:minmax(0,1fr); }
+.hardware { margin-top:24px; padding-top:24px; border-top:1px solid var(--line); }
+.hardware h2 { font-size:1.4rem; }
+.hardware h3 { font:600 .85rem var(--mono); margin:20px 0 9px; }
+.hardware .muted { font-size:.94rem; }
+.pin-readout { position:sticky; top:84px; background:var(--card); padding:14px; border-left:4px solid var(--pcb); min-height:72px; }
+.pin-readout b { color:var(--pcb); margin-right:8px; font-family:var(--mono); }
+.pin-row { display:flex; flex-wrap:wrap; gap:6px; }
+.pin-row.dual-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:8%; background:linear-gradient(90deg,transparent 44%,var(--line) 44% 56%,transparent 56%); }
+.dual-row .pad { overflow-wrap:anywhere; padding-inline:3px; }
+.pin-group:has(.dual-row) h3 { text-align:center; }
+.pad { background:var(--card); border:1px solid var(--line); color:var(--ink); border-radius:6px; font:500 .88rem var(--mono); min-height:44px; padding:6px 10px; cursor:pointer; }
+.pad::before { content:''; display:inline-block; width:8px; height:8px; border:2px solid currentColor; border-radius:50%; margin-right:7px; }
+.pad:hover { border-color:var(--pcb); }
+.pad[aria-pressed=true], .admin-list button[aria-pressed=true] { background:var(--pcb); color:var(--paper); border-color:var(--pcb); }
+.compatibility label { margin-top:18px; }
+.compatibility select { width:100%; min-width:0; }
+.hardware > *, .admin-columns > *, .admin-content { min-width:0; overflow-wrap:anywhere; }
+.admin-content { margin-top:20px; }
+.admin-list { display:grid; gap:6px; max-height:65vh; overflow:auto; padding:6px; }
+.admin-list button { justify-content:start; text-align:left; }
+.property { display:grid; grid-template-columns:1fr 1fr auto; gap:8px; align-items:end; }
+.property button { margin-bottom:16px; }
+.sales-bar { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:10px; margin-top:12px; font:500 .85rem var(--mono); }
+.sales-bar span { background:var(--line); border-radius:4px; overflow:hidden; }
+.sales-bar i { display:block; height:12px; background:var(--pcb); }
+@media(min-width:900px) {
+  .hardware { grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); }
+  .admin-columns { grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); }
+}
+@media(max-width:899px) {
+  .admin-list { max-height:32vh; }
+  .pin-readout { top:0; }
+}
+@media(max-width:500px) {
+  .property { grid-template-columns:minmax(0,1fr) auto; }
+  .property label:first-child { grid-column:1/-1; }
+}

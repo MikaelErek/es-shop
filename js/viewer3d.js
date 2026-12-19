@@ -1,14 +1,13 @@
+import { catalogModel } from './catalog3d.js';
 // 3D-просмотр платы. Модуль подгружается лениво из app.js: import('./viewer3d.js').
 // Система координат: 1 единица = 1 см, плата в плоскости XZ, Y вверх, центр в (0,0,0),
 // длинная сторона вдоль X. Именно в ней заданы x, y, z в таблице board_components.
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as THREE from './vendor/three.js';
+import { OrbitControls, GLTFLoader, RoomEnvironment } from './vendor/three.js';
 import { BOARD_FALLBACK } from './board-fallback.js';
 
 const TOP = 0.08;                      // верхняя плоскость текстолита (толщина платы 0.16)
-const BG = 0x0f1115;                   // фон вьюера по ТЗ
+const BG = 0x121513;                   // фон вьюера по ТЗ
 const PCB_COLORS = { 1: 0x0e6f8f, 2: 0x20242b, 3: 0x1d7a3e, 4: 0x1f3fa8 };   // по category_id
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, ch =>
@@ -17,9 +16,9 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 let current = null;                    // одновременно открыт только один вьюер
 
-export function openViewer(product, trigger) {
+export function openViewer(product, trigger, draft) {
   if (current) return;
-  current = createViewer(product, trigger, () => { current = null; });
+  current = createViewer(product, trigger, () => { current = null; }, draft);
 }
 
 // ---------- данные ----------
@@ -67,6 +66,13 @@ function buildPart(c, L) {
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.12, 20), mat(0xe5e7eb));
     cap.position.y = 0.16;
     g.add(cap);
+    if (/EN \/ BOOT/i.test(n)) {
+      const second = slab(.35,.1,.35,0x1b1e24);
+      second.position.z = 2;
+      const other = cap.clone();
+      other.position.z = 2;
+      g.add(second, other);
+    }
   } else if (/антенн/i.test(n)) {
     for (let i = -1.5; i <= 1.5; i += 1) {         // четыре полоски «меандра»
       const bar = slab(0.05, 0.02, 1.2, 0xd4af37, METAL);
@@ -84,9 +90,9 @@ function buildPart(c, L) {
 }
 
 // Декоративные ряды штыревых контактов по длинным краям: InstancedMesh = один draw call на все штыри
-function pinRows(L, W) {
+function pinRows(L, W, count) {
   const g = new THREE.Group();
-  const pitch = 0.254, n = Math.max(2, Math.floor((L - 1.2) / pitch)), span = (n - 1) * pitch;
+  const pitch = 0.254, n = count ?? Math.max(2, Math.floor((L - 1.2) / pitch)), span = (n - 1) * pitch;
   const pins = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 0.45, 0.06), mat(0xd4af37, METAL), n * 2);
   const m4 = new THREE.Matrix4();
   let k = 0;
@@ -125,7 +131,7 @@ function buildProcedural(product, L, W, comps) {
   const root = new THREE.Group();
   root.add(new THREE.Mesh(new THREE.BoxGeometry(L, TOP * 2, W),
     mat(PCB_COLORS[product.category_id] ?? 0x1d7a3e, { roughness: 0.55, metalness: 0.05 })));
-  root.add(pinRows(L, W));
+  root.add(pinRows(L, W, { 4: 15, 7: 20 }[product.id]));
   if (W >= 4) root.add(silkscreen(product.name, L, W));
   const byIndex = comps.map(c => {
     const g = buildPart(c, L);
@@ -172,8 +178,9 @@ function disposeTree(obj, seen = new Set()) {
 }
 
 // ---------- вьюер ----------
-function createViewer(product, trigger, onClosed) {
-  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function createViewer(product, trigger, onClosed, draft) {
+  const reduceMotion = document.documentElement.dataset.theme === 'contrast' ||
+    matchMedia('(prefers-reduced-motion: reduce)').matches;
   let closed = false, ready = false, raf = 0, selected = -1, autoTimer = 0;
   let renderer, scene, camera, controls, ro, outline, pmrem, envTex;
   let comps = [];
@@ -266,7 +273,7 @@ function createViewer(product, trigger, onClosed) {
           originals.add(orig);
           if (Array.isArray(o.material)) o.material[k] = m; else o.material = m;
         }
-        if (on) { m.emissive.set(0x3b82f6); m.emissiveIntensity = 0.9; }
+        if (on) { m.emissive.set(0xe8703a); m.emissiveIntensity = 0.9; }
         else { m.emissive.copy(m.userData.e0); m.emissiveIntensity = m.userData.i0; }
       });
     });
@@ -284,9 +291,9 @@ function createViewer(product, trigger, onClosed) {
       const c = comps[i];
       detail.innerHTML = `<h3>${i + 1}. ${esc(c.name)}</h3><p class="v-role">${esc(c.role)}</p>
         <dl><dt>Назначение</dt><dd>${esc(c.purpose)}</dd>
-        <dt>Потребление / допустимый ток</dt><dd>${esc(c.power)}</dd>
-        <dt>Напряжение</dt><dd>${esc(c.voltage || '—')}</dd>
-        <dt>Типовое применение</dt><dd>${esc(c.typical_use || '—')}</dd></dl>`;
+        ${c.power ? '<dt>Потребление / допустимый ток</dt><dd>' + esc(c.power) + '</dd>' : ''}
+        ${c.voltage ? '<dt>Напряжение</dt><dd>' + esc(c.voltage) + '</dd>' : ''}
+        ${c.typical_use ? '<dt>Типовое применение</dt><dd>' + esc(c.typical_use) + '</dd>' : ''}</dl>`;
     }
     const part = i >= 0 ? hotspots[i]?.part : null;
     if (outline) {
@@ -344,12 +351,11 @@ function createViewer(product, trigger, onClosed) {
     envTex = pmrem.fromScene(room, 0.04).texture;
     scene.environment = envTex;
     room.dispose?.();
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2f3a, 0.5));
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x2e332f, 0.5));
     const sun = new THREE.DirectionalLight(0xffffff, 1.1);
     sun.position.set(4, 8, 5);
     scene.add(sun);
-    const grid = new THREE.GridHelper(24, 24, 0x2a2f3a, 0x1b1f27);
-    grid.position.y = -0.5;
+    const grid = new THREE.GridHelper(24, 24, 0x2e332f, 0x1c201d);
     scene.add(grid);
 
     const [L, W] = boardSize(product);
@@ -362,7 +368,7 @@ function createViewer(product, trigger, onClosed) {
       }
       if (closed) { if (built) disposeTree(built.root); return; }
     }
-    if (!built) built = buildProcedural(product, L, W, comps);
+    if (!built) built = data.catalog || buildProcedural(product, L, W, comps);
     scene.add(built.root);
     built.root.updateMatrixWorld(true);
 
@@ -397,7 +403,7 @@ function createViewer(product, trigger, onClosed) {
       hotspots.push({ el, pos, part: built.byIndex ? mk(built.byIndex[i]) : nearest(pos) });
     });
 
-    outline = new THREE.Box3Helper(new THREE.Box3(), 0x93c5fd);
+    outline = new THREE.Box3Helper(new THREE.Box3(), 0xe8703a);
     outline.visible = false;
     scene.add(outline);
 
@@ -416,10 +422,14 @@ function createViewer(product, trigger, onClosed) {
     controls.addEventListener('start', () => { controls.autoRotate = false; requestRender(); });
 
     const w = stage.clientWidth || 800, h = stage.clientHeight || 500, aspect = w / h;
+    const bounds = new THREE.Box3().setFromObject(built.root);
+    const extent = bounds.getSize(new THREE.Vector3());
+    grid.position.y = Math.min(-.5, bounds.min.y - .1);
+    if (data.catalog) bounds.getCenter(controls.target);
     const size = Math.max(L, W);
-    const dist = Math.max(size * 1.5 + 2, (L * 1.5) / Math.max(aspect, 0.3));   // в портрете отъезжаем дальше
+    const dist = data.catalog ? extent.length() * 1.55 / Math.min(1, aspect) : Math.max(size * 1.5 + 2, (L * 1.5) / Math.max(aspect, 0.3));   // в портрете отъезжаем дальше
     camera.position.setFromSphericalCoords(dist, 1.0, 0.6).add(controls.target);
-    controls.minDistance = Math.max(2, dist * 0.3);
+    controls.minDistance = Math.max(.5, dist * 0.3);
     controls.maxDistance = dist * 2.2;
     controls.update();
     controls.saveState();
@@ -511,9 +521,12 @@ function createViewer(product, trigger, onClosed) {
 
   // --- старт ---
   (async () => {
-    const data = await loadBoardData(product);
+    const data = draft ?? await loadBoardData(product);
     if (closed) return;
-    comps = data.components;
+    if (!draft && !data.model3d && !data.components.length) {
+      data.catalog = catalogModel(product, boardSize(product), silkscreen);
+    }
+    comps = data.catalog?.components ?? data.components;
     renderList();
     try { await setup3d(data); }
     catch (e) {
