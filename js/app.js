@@ -67,7 +67,7 @@
   }
 
   // Артикул в стиле даташита: префикс категории + номер товара
-  const PREFIX = { arduino: 'AR', esp: 'ES', pico: 'RP', stm32: 'ST', ics: 'IC', sensors: 'SN', modules: 'MD' };
+  const PREFIX = { arduino: 'ARDUINO', esp: 'ESP32', pico: 'RASPBERRY', stm32: 'STM32', ics: 'IC', sensors: 'SENSORS', modules: 'MODULES' };
   const partNo = p => {
     const slug = (state.categories.find(c => c.id === p.category_id) || {}).slug;
     return `${PREFIX[slug] || 'XX'}-${String(p.id).padStart(3, '0')}`;
@@ -187,7 +187,6 @@
 
     $list.innerHTML = res.items.length ? res.items.map(p => `
       <article class="card">
-        <span class="pn">${esc(partNo(p))}</span>
         <div class="art">${chip(p)}</div>
         <div class="card-body">
           <h2 class="card-title"><a href="#/product/${p.id}">${esc(p.name)}</a></h2>
