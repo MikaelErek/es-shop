@@ -112,7 +112,7 @@
     document.title = title + ' — ЭлектроКомпонент';
     const h1 = $app.querySelector('h1');
     if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); }
-    window.scrollTo({ top: 0, left: 0, behavior: productTransition ? 'instant' : 'auto' });
+    window.scrollTo({ top: 0, left: 0, behavior: pageTransition ? 'instant' : 'auto' });
   }
 
   async function loadAll() {
@@ -609,64 +609,38 @@
   }
 
   document.addEventListener('cart:change', () => { $count.textContent = Cart.count(); });
-  const themePicker = document.querySelector('.theme-picker');
-  const themeButton = themePicker.querySelector('summary');
   const root = document.documentElement;
   const reduceMotion = () => root.dataset.theme === 'contrast' ||
     matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function showTheme() {
-    const radio = themePicker.querySelector('[value="' + (root.dataset.theme || 'auto') + '"]');
-    radio.checked = true;
-    themeButton.firstElementChild.replaceWith(radio.nextElementSibling.cloneNode(true));
-    themeButton.title = 'Оформление: ' + radio.parentElement.textContent.trim();
-    themeButton.setAttribute('aria-label', themeButton.title);
-  }
-  showTheme();
-  themePicker.addEventListener('change', event => {
-    const theme = event.target.value;
-    if (theme === 'auto') delete root.dataset.theme;
-    else root.dataset.theme = theme;
-    showTheme();
-    try { localStorage.setItem('es-shop.theme', theme); }
-    catch { /* Выбор останется активным до перезагрузки. */ }
-  });
-  function closeThemePicker() {
-    themePicker.open = false;
-    themeButton.focus({ preventScroll: true });
-  }
-  themePicker.addEventListener('click', event => {
-    if (event.target.closest('label') && event.detail > 0) closeThemePicker();
-  });
-  themePicker.addEventListener('keydown', event => {
-    if (event.key === 'Escape' || (event.target.matches('input') && event.key === 'Enter')) {
-      event.preventDefault();
-      closeThemePicker();
-    }
-  });
-  function dismissTheme(event) {
-    if (!themePicker.contains(event.target)) themePicker.open = false;
-  }
-  document.addEventListener('click', dismissTheme);
-  document.addEventListener('focusin', dismissTheme);
 
-  let productTransition;
-  window.addEventListener('hashchange', () => {
-    productTransition?.skipTransition();
-    productTransition = null;
+  let pageTransition;
+  const sections = ['', 'account', 'cart'];
+  window.addEventListener('hashchange', event => {
+    pageTransition?.skipTransition();
+    pageTransition = null;
+    delete root.dataset.slide;
     const [, page, id] = location.hash.split('/');
+    const from = sections.indexOf(new URL(event.oldURL).hash.split('/')[1] || '');
+    const to = sections.indexOf(page || '');
+    const switching = from >= 0 && to >= 0 && from !== to;
     const openingProduct = page === 'product' && state.byId.has(+id);
     const returningToCatalog = !page && $app.querySelector('.product');
-    if ((!openingProduct && !returningToCatalog) || !document.startViewTransition ||
+    if ((!switching && !openingProduct && !returningToCatalog) || !document.startViewTransition ||
         reduceMotion()) {
       route();
       return;
     }
+    if (switching) root.dataset.slide = to > from ? 'forward' : 'back';
     const transition = document.startViewTransition(() => {
-      if (productTransition === transition) return route();
+      if (pageTransition !== transition) return;
+      if (switching && page === 'account') window.scrollTo({ top: 0, behavior: 'instant' });
+      return route();
     });
-    productTransition = transition;
+    pageTransition = transition;
     transition.finished.finally(() => {
-      if (productTransition === transition) productTransition = null;
+      if (pageTransition !== transition) return;
+      pageTransition = null;
+      delete root.dataset.slide;
     });
   });
 

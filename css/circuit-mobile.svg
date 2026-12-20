@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 360">
+  <style>
+    svg { color: #297450 }
+    @media (prefers-color-scheme: dark) { svg { color: #62ba90 } }
+    @media (prefers-reduced-motion: no-preference) {
+      .pulse { animation: flow 6s linear infinite }
+    }
+    @keyframes flow { to { stroke-dashoffset: -490 } }
+  </style>
+  <g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round">
+    <path id="trace" d="M4 0V46L11 53V112L4 119V206L11 213V278L4 285V360"/>
+    <path d="M0 22L10 32V39M0 66L5 71V93M0 143L11 154V181M0 162L8 170V195M0 238L5 243V264M0 314L11 325V340"/>
+    <g stroke-width="1.6">
+      <circle cx="10" cy="41" r="2"/><circle cx="5" cy="95" r="2"/>
+      <circle cx="11" cy="183" r="2"/><circle cx="8" cy="197" r="2"/>
+      <circle cx="5" cy="266" r="2"/><circle cx="11" cy="342" r="2"/>
+    </g>
+    <use href="#trace" class="pulse" stroke-width="2" stroke="#00b678" stroke-dasharray="10 490" stroke-dashoffset="10"/>
+  </g>
+</svg>

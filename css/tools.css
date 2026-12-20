@@ -19,6 +19,34 @@
 .admin-content { margin-top:20px; }
 .admin-list { display:grid; gap:6px; max-height:65vh; overflow:auto; padding:6px; }
 .admin-list button { justify-content:start; text-align:left; }
+.promo-editor { border-radius: 10px; }
+.promo-editor h3 { margin-bottom: 20px; font-size: 1.15rem; }
+.promo-editor .field input { border-radius: 6px; }
+.promo-editor .form-grid { row-gap: 0; }
+.promo-editor .promo-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 52px; margin: 0; border-block: 1px solid var(--line);
+  font-weight: 500; cursor: pointer;
+}
+.promo-toggle input[type="checkbox"] {
+  order: 1; appearance: none; flex: none; width: 44px; height: 26px; margin: 0;
+  border: 1px solid var(--mute); border-radius: 20px; background: var(--paper); cursor: pointer;
+}
+.promo-toggle input::before {
+  content: ""; display: block; width: 18px; height: 18px; margin: 3px;
+  border-radius: 50%; background: var(--mute); transition: transform .15s ease-out;
+}
+.promo-toggle input:checked { background: var(--pcb); border-color: var(--pcb); }
+.promo-toggle input:checked::before { transform: translateX(18px); background: var(--paper); }
+.promo-toggle input:checked + span { color: var(--pcb); }
+@media (forced-colors: active) {
+  .promo-toggle input[type="checkbox"] { appearance: auto; }
+  .promo-toggle input::before { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .promo-toggle input::before { transition: none; }
+}
+[data-theme="contrast"] .promo-toggle input::before { transition: none; }
 .property { display:grid; grid-template-columns:1fr 1fr auto; gap:8px; align-items:end; }
 .property button { margin-bottom:16px; }
 .sales-bar { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:10px; margin-top:12px; font:500 .85rem var(--mono); }

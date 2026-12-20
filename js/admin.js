@@ -89,10 +89,17 @@ async function renderAdmin(area, tab, ctx) {
       form.querySelector('button').onclick=()=>addPair();
       Object.entries(row.specs||{}).forEach(([k,v])=>addPair(k,v));
     } else {
-      form.innerHTML = field('Код','code',row.code,'type="text" maxlength="40" '+(index?'readonly':''))+
-        field('Скидка, %','discount_percent',row.discount_percent,'type="number" min="1" max="100"')+
-        field('От скольких единиц','min_qty',row.min_qty??1,'type="number" min="1" max="99999999"')+
-        `<label class="check"><input type="checkbox" name="active" ${+row.active?'checked':''}>Активен</label>`;
+      form.classList.add('promo-editor');
+      form.innerHTML = `<h3>${index?'Редактирование промокода':'Новый промокод'}</h3>
+        ${field('Код','code',row.code,'type="text" maxlength="40" '+(index?'readonly':'placeholder="Например, START10"'))}
+        <div class="form-grid">
+          ${field('Скидка, %','discount_percent',row.discount_percent,'type="number" min="1" max="100"')}
+          ${field('Минимум, шт.','min_qty',row.min_qty??1,'type="number" min="1" max="99999999"')}
+        </div>
+        <label class="promo-toggle">
+          <input type="checkbox" role="switch" name="active" ${+row.active?'checked':''}>
+          <span>Активен</span>
+        </label>`;
     }
     form.insertAdjacentHTML('beforeend','<button type="submit" class="btn btn-block">Сохранить</button>');
     submit(form,async fd=>{

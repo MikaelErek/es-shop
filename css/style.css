@@ -24,6 +24,10 @@
 *, *::before, *::after { box-sizing: border-box; }
 html { scroll-behavior: smooth; scroll-padding-top: calc(72px + env(safe-area-inset-top, 0px)); }
 body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
   margin: 0; background: var(--paper); color: var(--ink);
   font: 400 16px/1.5 var(--sans);
   padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -51,9 +55,9 @@ h1:focus, main:focus { outline: none; }
 nav { display: flex; gap: 4px; }
 .badge { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--ink); color: var(--paper); font: 500 12px var(--mono); }
 .site-footer { border-top: 1px solid var(--ink); margin-top: 56px; padding: 24px 0; font: 400 13px/1.5 var(--mono); }
-main { padding-bottom: 24px; }
+main { flex-grow: 1; padding-bottom: 24px; }
 
-/* Переход к товару. Шапка и боковые дорожки остаются на месте. */
+/* Переходы между страницами. Шапка и боковые дорожки остаются на месте. */
 @media (prefers-reduced-motion: no-preference) {
   .site-header { view-transition-name: shop-header; }
   body::before { view-transition-name: circuit-left; }
@@ -61,6 +65,10 @@ main { padding-bottom: 24px; }
   :root:has(#app > .grid) { --slide-exit: 32%; --slide-enter: -55%; }
   ::view-transition-old(root) { animation: shop-exit .32s ease-in both; }
   ::view-transition-new(root) { animation: product-enter .42s cubic-bezier(.22,.75,.25,1) both; }
+  :root[data-slide="forward"] { --slide-exit: -18px; --slide-enter: 24px; }
+  :root[data-slide="back"] { --slide-exit: 18px; --slide-enter: -24px; }
+  :root[data-slide]::view-transition-old(root) { animation-duration: .16s; animation-timing-function: ease-out; }
+  :root[data-slide]::view-transition-new(root) { animation-duration: .24s; }
 }
 @keyframes shop-exit {
   to { transform: translateX(var(--slide-exit, -32%)); opacity: 0; }
