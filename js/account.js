@@ -64,8 +64,8 @@ async function showAccount(app, tab, {esc, money, PAYMENT, DELIVERY, toast, load
         <strong>${labels[o.status]}</strong><b>${money(o.total)}</b></div>
         <p>Оплата — ${PAYMENT[o.payment_method]} · Доставка — ${DELIVERY[o.delivery_method]?.label}</p>
         <details><summary>Состав заказа</summary>${o.items.map(i=>`<p>${esc(i.name)} × ${i.qty} по ${money(i.price_at_order)}</p>`).join('')}</details>
-        ${admin && o.status!=='cancelled'?`<form class="account-row" data-id="${o.id}"><label class="field">Статус <select name="status">
-        ${Object.entries(labels).filter(([k])=>k!=='paid_demo'||o.status===k).map(([k,v])=>
+        ${admin && o.next?.length?`<form class="account-row" data-id="${o.id}"><label class="field">Статус <select name="status">
+        ${Object.entries(labels).filter(([k])=>o.status===k||o.next.includes(k)).map(([k,v])=>
           `<option value="${k}" ${o.status===k?'selected':''}>${v}</option>`).join('')}</select></label>
         <button type="submit" class="btn btn-outline">Обновить</button></form>`:''}</article>`).join('') ||
         '<p>Заказов пока нет. <a href="#/">Перейти в каталог</a></p>');
@@ -98,11 +98,8 @@ async function showAccount(app, tab, {esc, money, PAYMENT, DELIVERY, toast, load
       if (badge.textContent===labels[status]) return;
       if (status==='cancelled' && !confirm('Отменить заказ и вернуть товары на склад? Возобновить заказ будет нельзя.')) return;
       await request({action:'status',id:f.dataset.id,status});
-      f.querySelector('[value=paid_demo]')?.remove();
-      badge.textContent=labels[status];
-      orders.find(order=>+order.id===+f.dataset.id).status=status;
-      filterOrders();
-      if (status==='cancelled') { f.remove(); await loadAll(); }
+      if (status==='cancelled') await loadAll();
+      if (root.isConnected) await showAccount(app,tab,{esc,money,PAYMENT,DELIVERY,toast,loadAll});
       toast('Статус обновлён');
     }));
   } catch(err) { root.textContent=err.message; }

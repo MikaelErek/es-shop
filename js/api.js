@@ -61,7 +61,7 @@ const Api = (() => {
         qs.set(k, v === true ? '1' : v);
       }
       try {
-        const data = await request(BASE + 'products.php' + (qs.toString() ? '?' + qs : ''));
+        const data = await request(BASE + 'products.php' + (qs.toString() ? '?' + qs : ''), { cache: 'no-store' });
         offline = false;
         return data;
       } catch (e) {
@@ -71,7 +71,7 @@ const Api = (() => {
       }
     },
 
-    // Бросает ошибку с .network = true, если сервера нет; решение о локальном заказе принимает app.js
+    session: () => request(BASE + 'account.php?session=1', { cache: 'no-store' }),
     createOrder(payload, preview = false) {
       return request(BASE + 'order.php' + (preview ? '?preview=1' : ''), {
         method: 'POST',

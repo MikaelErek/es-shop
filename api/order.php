@@ -31,6 +31,7 @@ if (!is_array($in)) {
 $errors = [];
 $preview = ($_GET['preview'] ?? '') === '1';
 if (!$preview) {
+    if (!$user) json_response(401, ['message'=>'Войдите в аккаунт для оформления заказа']);
     $str = fn(string $k, int $min, int $max): string => trim((string)($in[$k] ?? ''));
 
     $name    = $str('customer_name', 2, 100);
@@ -50,8 +51,12 @@ if (!$preview) {
     }
     if (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 150) $errors['email'] = 'Некорректный email';
     if (mb_strlen($city) < 2 || mb_strlen($city) > 100)       $errors['city'] = 'Укажите город';
-    if (mb_strlen($address) < 5 || mb_strlen($address) > 255) $errors['address'] = 'Укажите адрес (от 5 символов)';
-    if (!preg_match('/^\d{5,6}$/', $zip))                     $errors['zip'] = 'Индекс — 5 или 6 цифр';
+    if ($delivery === 'pickup') {
+        $address = $zip = '';
+    } else {
+        if (mb_strlen($address) < 5 || mb_strlen($address) > 255) $errors['address'] = 'Укажите адрес (от 5 символов)';
+        if (!preg_match('/^\d{5,6}$/', $zip))                     $errors['zip'] = 'Индекс — 5 или 6 цифр';
+    }
     if (!array_key_exists($delivery, DELIVERY_METHODS))       $errors['delivery_method'] = 'Неизвестный способ доставки';
     if (!in_array($payment, PAYMENT_METHODS, true))           $errors['payment_method'] = 'Неизвестный способ оплаты';
 }
@@ -147,6 +152,9 @@ try {
             throw new OrderException(409, 'promo_changed', 'Скидка изменилась. Примените промокод заново.');
         }
     }
+    if (($in['expected_subtotal'] ?? null) !== $totalCents) {
+        throw new OrderException(409, 'price_changed', 'Стоимость изменилась. Проверьте корзину.');
+    }
     $totalCents -= $discount;
     $totalCents += DELIVERY_METHODS[$delivery] * 100;
     $total = number_format($totalCents / 100, 2, '.', '');
@@ -159,7 +167,7 @@ try {
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
     );
     $ins->execute([$tmp, $name, $phone, $email, $city, $address, $zip, $delivery, $payment, $total,
-                   $payment === 'demo_card' ? 'paid_demo' : 'new', $user['id'] ?? null,
+                   $payment === 'demo_card' ? 'paid_demo' : 'new', $user['id'],
                    $code === '' ? null : $code, $discount / 100]);
     $orderId = (int)$pdo->lastInsertId();
 

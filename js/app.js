@@ -117,28 +117,34 @@
 
   async function loadAll() {
     const r = await Api.products({});
-    state.byId = new Map(r.items.map(p => [p.id, p]));
+    acceptCatalog(r, true);
+  }
+
+  function acceptCatalog(r, full) {
+    if (full) state.byId.clear();
+    for (const p of r.items) state.byId.set(p.id, p);
+    if (full && !Api.offline) Cart.retain(state.byId);
     state.categories = r.categories;
   }
 
   // ---------- роутер ----------
-  function route() {
+  function route(catalogTop = 0) {
     const [, page, arg] = location.hash.split('/');
     if (page !== 'checkout') { state.step = 1; state.errors = {}; }
     switch (page) {
       case 'account': return showAccount($app, arg, {esc, money, PAYMENT, DELIVERY, toast, loadAll});
       case 'product':  return viewProduct(+arg);
-      case 'cart':     return viewCart();
-      case 'checkout': return viewCheckout();
-      case 'done':     return viewDone(decodeURIComponent(arg || ''));
-      default:         return viewCatalog();
+      case 'cart':     return openCart();
+      case 'checkout': return beginCheckout();
+      case 'done':     return viewDone(arg);
+      default:         return viewCatalog(catalogTop);
     }
   }
 
   // ---------- каталог ----------
   let reqId = 0;                       // защита от «гонки» ответов при быстром вводе
 
-  function viewCatalog() {
+  function viewCatalog(restoreTop = 0) {
     const f = state.filters;
     $app.innerHTML = `
       <section class="intro">
@@ -165,22 +171,25 @@
       </div>
       <div id="list" class="grid"></div>`;
     finishRender('Каталог');
-    return refreshList();
+    return refreshList(restoreTop);
   }
 
-  async function refreshList() {
+  async function refreshList(restoreTop = 0) {
     const my = ++reqId;
+    const filters = state.filters;
+    const full = !Object.values(filters).some(Boolean);
     const $list = document.getElementById('list');
     if (!$list) return;
     $list.setAttribute('aria-busy', 'true');
     let res;
-    try { res = await Api.products(state.filters); }
+    try { res = await Api.products(filters); }
     catch (e) {
       if (my === reqId) $list.innerHTML = `<p class="error" role="alert">${esc(e.message)}</p>`;
       return;
     }
     if (my !== reqId || !document.getElementById('list')) return;   // устаревший ответ
 
+    acceptCatalog(res, full);
     document.getElementById('offline-note').innerHTML = Api.offline
       ? `<div class="note"><strong>Демо-режим без сервера</strong>Показан локальный каталог. Запустите PHP-сервер, чтобы работать с MySQL.</div>` : '';
     document.getElementById('found').textContent = `${res.items.length} поз.`;
@@ -205,6 +214,8 @@
         <button class="btn btn-outline" data-action="reset-filters">Сбросить фильтры</button>
       </div>`;
     $list.removeAttribute('aria-busy');
+    // Только после заполнения списка страница достаточно высокая для прокрутки.
+    if (restoreTop) window.scrollTo({ top: restoreTop, behavior: 'instant' });
   }
 
   function readFilters() {
@@ -335,6 +346,42 @@
     }
   }
 
+  async function openCart() {
+    try { await loadAll(); }
+    catch { toast('Не удалось обновить каталог'); }
+    if (location.hash === '#/cart') viewCart();
+  }
+
+  const unavailable = lines => !lines.length || lines.some(l => l.qty > l.p.stock)
+    || lines.length !== Cart.items.length;
+  const snapshot = () => JSON.stringify(cartLines().map(({p, qty}) => [p.id, p.price, qty]));
+
+  async function beginCheckout() {
+    const before = snapshot();
+    try {
+      const {user} = await Api.session();
+      if (location.hash !== '#/checkout') return;
+      if (!user) {
+        toast('Войдите в аккаунт для оформления заказа');
+        location.hash = '#/account';
+        return;
+      }
+      await loadAll();
+      if (location.hash !== '#/checkout') return;
+      if (Api.offline) throw Error();
+      if (unavailable(cartLines()) || before !== snapshot()) {
+        toast('Состав, цена или наличие изменились. Проверьте корзину.');
+        location.hash = '#/cart';
+        return;
+      }
+      viewCheckout();
+    } catch {
+      if (location.hash !== '#/checkout') return;
+      toast('Оформление недоступно. Корзина сохранена.');
+      location.hash = '#/cart';
+    }
+  }
+
   function viewCart() {
     const lines = cartLines();
     if (!lines.length) {
@@ -376,7 +423,8 @@
           ${promoRow(lines)}
           ${eligible(lines) ? `<div class="sum-row sum-total"><span>Со скидкой</span><span>${money(subtotal(lines) - discountCents(lines) / 100)}</span></div>` : ''}
           <p class="muted">Доставка рассчитывается на следующем шаге.</p>
-          <a class="btn btn-block" href="#/checkout">Оформить заказ</a>
+          ${unavailable(lines) ? '<button class="btn btn-block" disabled>Проверьте наличие товаров</button>'
+            : '<a class="btn btn-block" href="#/checkout">Оформить заказ</a>'}
           <button class="btn btn-ghost btn-block" data-action="clear-cart">Очистить корзину</button>
         </aside>
       </div>`;
@@ -404,8 +452,16 @@
 
   function viewCheckout() {
     const lines = cartLines();
-    if (!lines.length) { location.hash = '#/cart'; return; }
+    if (unavailable(lines)) { location.hash = '#/cart'; return; }
     state.step === 1 ? stepContacts(lines) : stepPayment(lines);
+  }
+
+  function updateDeliveryFields() {
+    for (const name of ['address', 'zip']) {
+      const input = document.getElementById('f-' + name);
+      input.disabled = state.form.delivery_method === 'pickup';
+      input.closest('.field').style.display = input.disabled ? 'none' : '';
+    }
   }
 
   function stepContacts(lines) {
@@ -432,12 +488,17 @@
         </form>
         ${summaryHtml(lines)}
       </div>`;
+    updateDeliveryFields();
     finishRender('Оформление');
     const bad = $app.querySelector('[aria-invalid="true"]');
     if (bad) bad.focus();
   }
 
+  let paymentSnapshot;
+  let submitting = false;
+
   function stepPayment(lines) {
+    paymentSnapshot = snapshot();
     $app.innerHTML = `<h1 class="page-title">Оплата</h1>${steps()}
       <div class="layout">
         <form id="payment" class="panel" novalidate>
@@ -466,6 +527,7 @@
     state.form.delivery_method = String(fd.get('delivery_method') || 'pickup');
     state.errors = {};
     for (const [n] of FIELDS) {
+      if (form.elements[n].disabled) continue;
       const r = RULES[n](state.form[n]);
       if (r !== true) state.errors[n] = r;
     }
@@ -474,39 +536,32 @@
     viewCheckout();
   }
 
-  // Локальное оформление: только если сервера нет вообще
-  function localOrder(lines) {
-    const d = DELIVERY[state.form.delivery_method];
-    return {
-      public_number: `EC-${new Date().getFullYear()}-${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}`,
-      total: subtotal(lines) + d.cost, currency: 'RUB', local: true
-    };
-  }
-
   async function submitPayment(form) {
+    if (submitting) return;
+    if (location.hash !== '#/checkout' || paymentSnapshot !== snapshot() || unavailable(cartLines())) {
+      toast('Корзина изменилась. Проверьте состав заказа.');
+      location.hash = '#/cart';
+      return;
+    }
     state.form.payment_method = String(new FormData(form).get('payment_method') || 'demo_card');
     const btn = document.getElementById('pay-btn');
     const err = document.getElementById('pay-error');
     btn.disabled = true; btn.textContent = 'Оформляем…'; err.textContent = '';
     const lines = cartLines();
-    // Цену не отправляем: сервер возьмёт её из БД
-    const payload = { ...state.form, items: orderItems() };
+    const items = orderItems();
+    const payload = { ...state.form, items, expected_subtotal: Math.round(subtotal(lines) * 100) };
     if (eligible(lines)) {
       payload.promo_code = promo.code;
       payload.expected_discount = discountCents(lines);
     }
     try {
-      let res;
-      try { res = await Api.createOrder(payload); }
-      catch (e) {
-        if (!e.network) throw e;
-        if (payload.promo_code) throw new Error('Для заказа со скидкой нужен сервер. Попробуйте ещё раз.');
-        console.warn('[заказ] Сервер недоступен, заказ оформлен локально и не сохранён в БД');
-        res = localOrder(lines);
-      }
-      state.lastOrder = { ...res, email: state.form.email, items: lines.map(l => ({ name: l.p.name, qty: l.qty })) };
+      submitting = true;
+      const res = await Api.createOrder(payload);
+      if (!res?.public_number) throw Error('Проверьте историю заказов перед повторной попыткой.');
+      state.lastOrder = { ...res, items: lines.map(l => ({ name: l.p.name, qty: l.qty })) };
       promo = null;
-      Cart.clear();
+      if (JSON.stringify(items) === JSON.stringify(orderItems())) Cart.clear();
+      for (const {p, qty} of lines) p.stock = Math.max(0, p.stock - qty);
       state.form = { delivery_method: 'pickup', payment_method: 'demo_card' };
       location.hash = '#/done/' + encodeURIComponent(res.public_number);
     } catch (e) {
@@ -522,26 +577,37 @@
         toast('Сервер отклонил данные, исправьте поля');
         return viewCheckout();
       }
-      if (e.status === 409) {                            // остатки изменились
-        await loadAll();
+      if (e.status === 401) {
+        toast(e.message);
+        location.hash = '#/account';
+        return;
+      }
+      if (e.status === 409 || e.data?.error === 'product_not_found') {
         toast(e.message);
         location.hash = '#/cart';
         return;
       }
-      err.textContent = e.message || 'Не удалось оформить заказ';
+      err.textContent = e.network || e.status >= 500 || e instanceof SyntaxError
+        ? 'Нет подтверждения от сервера. Корзина сохранена. Проверьте историю заказов перед повторной попыткой.'
+        : e.message || 'Не удалось оформить заказ';
+    } finally {
+      submitting = false;
     }
   }
 
   // ---------- подтверждение ----------
   function viewDone(number) {
     const o = state.lastOrder && state.lastOrder.public_number === number ? state.lastOrder : null;
+    if (!o) {
+      $app.innerHTML = '<h1>Нет подтверждения заказа</h1><a href="#/account">Проверить историю заказов</a>';
+      return finishRender('История заказов');
+    }
     $app.innerHTML = `<section class="done">
       <h1>Заказ оформлен</h1>
       <p>Номер вашего заказа:</p>
       <div class="order-no">${esc(number || '—')}</div>
-      ${o ? `<p>Сумма: <strong>${money(o.total, o.currency)}</strong>. Подтверждение придёт на ${esc(o.email)}.</p>
-             <p class="muted">${o.items.map(i => esc(i.name) + ' × ' + i.qty).join(', ')}</p>
-             ${o.local ? '<div class="note"><strong>Заказ не сохранён на сервере</strong>Магазин работает в статическом режиме.</div>' : ''}` : ''}
+      <p>Сумма: <strong>${money(o.total, o.currency)}</strong>. <a href="#/account">История заказов</a></p>
+      <p class="muted">${o.items.map(i => esc(i.name) + ' × ' + i.qty).join(', ')}</p>
       <div class="note" role="note"><strong>Демонстрационный режим, оплата не производится</strong>Это учебный заказ, товар никто не отправит.</div>
       <a class="btn" href="#/">Вернуться в каталог</a></section>`;
     finishRender('Заказ оформлен');
@@ -560,6 +626,7 @@
     // Смена доставки сразу обновляет сводку на шаге 1
     if (e.target.name === 'delivery_method') {
       state.form.delivery_method = e.target.value;
+      updateDeliveryFields();
       const aside = $app.querySelector('aside.panel');
       if (aside) aside.outerHTML = summaryHtml(cartLines());
     }
@@ -585,7 +652,8 @@
         const qtyInput = document.getElementById('qty');
         const want = qtyInput ? Math.max(1, parseInt(qtyInput.value, 10) || 1) : 1;
         const added = Cart.add(id, want, p.stock);
-        toast(added ? `Добавлено: ${p.name}` : 'Больше нет на складе');
+        if (added && added < want) toast(`Добавлено ${added} из ${want} шт. Достигнут доступный лимит.`);
+        else toast(added ? `Добавлено: ${p.name}` : 'Больше нет на складе');
         break;
       }
       case 'inc': Cart.setQty(id, (Cart.items.find(i => i.id === id)?.qty || 0) + 1, p.stock); viewCart(); refocus(el); break;
@@ -608,12 +676,22 @@
     document.querySelector(sel)?.focus();
   }
 
-  document.addEventListener('cart:change', () => { $count.textContent = Cart.count(); });
+  document.addEventListener('cart:change', e => {
+    $count.textContent = Cart.count();
+    if (!e.detail?.external) return;
+    if (location.hash === '#/cart') viewCart();
+    if (location.hash === '#/checkout') {
+      toast('Корзина изменена в другой вкладке. Проверьте заказ.');
+      location.hash = '#/cart';
+    }
+  });
   const root = document.documentElement;
   const reduceMotion = () => root.dataset.theme === 'contrast' ||
     matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let pageTransition;
+  let catalogScrollY = 0;
+  history.scrollRestoration = 'manual';
   const sections = ['', 'account', 'cart'];
   window.addEventListener('hashchange', event => {
     pageTransition?.skipTransition();
@@ -625,16 +703,19 @@
     const switching = from >= 0 && to >= 0 && from !== to;
     const openingProduct = page === 'product' && state.byId.has(+id);
     const returningToCatalog = !page && $app.querySelector('.product');
+    if (openingProduct && from === 0) catalogScrollY = window.scrollY;
+    const restoreTop = returningToCatalog ? catalogScrollY : 0;
+    if (!openingProduct) catalogScrollY = 0;
     if ((!switching && !openingProduct && !returningToCatalog) || !document.startViewTransition ||
         reduceMotion()) {
-      route();
+      route(restoreTop);
       return;
     }
     if (switching) root.dataset.slide = to > from ? 'forward' : 'back';
     const transition = document.startViewTransition(() => {
       if (pageTransition !== transition) return;
       if (switching && page === 'account') window.scrollTo({ top: 0, behavior: 'instant' });
-      return route();
+      return route(restoreTop);
     });
     pageTransition = transition;
     transition.finished.finally(() => {

@@ -7,7 +7,18 @@ function failShop(string $message, int $code = 422): never {
     json_response($code, compact('message'));
 }
 
+function nextStatuses(string $status, string $delivery): array {
+    return match ($status) {
+        'new', 'paid_demo' => ['processing', 'cancelled'],
+        'processing' => ['assembled', 'cancelled'],
+        'assembled' => [$delivery === 'pickup' ? 'done' : 'shipped', 'cancelled'],
+        'shipped' => ['done'],
+        default => [],
+    };
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    if (isset($_GET['session'])) json_response(200, ['user'=>$user ?: null]);
     if (isset($_GET['section'])) {
         if (empty($user['is_admin'])) failShop('Нужны права администратора',403);
         require_once __DIR__ . '/_admin.php';
@@ -24,6 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         foreach ($rows as $row) {
             $id = $row['id'];
             $orders[$id] ??= array_diff_key($row, array_flip(['name','qty','price_at_order']));
+            if ($admin) $orders[$id]['next'] = nextStatuses($row['status'], $row['delivery_method']);
             $orders[$id]['items'][] = array_intersect_key($row, array_flip(['name','qty','price_at_order']));
         }
     }
@@ -85,9 +97,10 @@ if ($action === 'status') {
     $status = $data['status'] ?? '';
     if (!in_array($status,['new','processing','assembled','shipped','done','cancelled'], true))
         failShop('Неизвестный статус');
-    $order = queryShop('SELECT public_number,status FROM orders WHERE id=? FOR UPDATE',[$id])->fetch();
+    $order = queryShop('SELECT public_number,status,delivery_method FROM orders WHERE id=? FOR UPDATE',[$id])->fetch();
     if (!$order) failShop('Заказ не найден',404);
-    if ($order['status']==='cancelled') failShop('Отменённый заказ закрыт',409);
+    if (!in_array($status, nextStatuses($order['status'], $order['delivery_method']), true))
+        failShop('Переход недоступен. Обновите список заказов.',409);
     if ($status==='cancelled') {
         foreach (queryShop('SELECT product_id,qty FROM order_items WHERE order_id=? ORDER BY product_id',[$id]) as $item) {
             queryShop('UPDATE products SET stock=stock+? WHERE id=?',[$item['qty'],$item['product_id']]);

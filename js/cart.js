@@ -23,7 +23,9 @@ const Cart = (() => {
 
   // Синхронизация между вкладками
   window.addEventListener('storage', e => {
-    if (e.key === KEY) { items = load(); document.dispatchEvent(new CustomEvent('cart:change')); }
+    if (e.key !== KEY && e.key !== null) return;
+    items = load();
+    document.dispatchEvent(new CustomEvent('cart:change', { detail: { external: true } }));
   });
 
   return {
@@ -44,6 +46,12 @@ const Cart = (() => {
       const row = items.find(i => i.id === id);
       if (!row) return;
       row.qty = Math.max(1, Math.min(qty, stock, MAX_QTY));
+      save();
+    },
+    retain(products) {
+      const valid = items.filter(i => products.has(i.id));
+      if (valid.length === items.length) return;
+      items = valid;
       save();
     },
     remove(id) { items = items.filter(i => i.id !== id); save(); },
